@@ -847,7 +847,7 @@ classdef ollama < handle
     ## then @var{opts} is an empty structure.
     ##
     ## You can also set or clear a single custom option with direct assignment
-    ## to the @qcode{options} property of the ollama inteface object by passing
+    ## to the @qcode{options} property of the ollama interface object by passing
     ## the @var{name}, @var{value} paired argument as a 2-element cell array.
     ## The equivalent syntax of @code{setOptions (@var{llm}, 'seed', []} is
     ## @code{@var{llm}.options = @{'seed', []@}}.
@@ -1043,7 +1043,7 @@ classdef ollama < handle
     ## Show custom options.
     ##
     ## @code{showOptions (@var{llm})} displays any custom options that may be
-    ## specified in the ollama inteface object @var{llm}.
+    ## specified in the ollama interface object @var{llm}.
     ##
     ## @end deftypefn
     function showOptions (this)
@@ -1100,9 +1100,9 @@ classdef ollama < handle
     ## a period character (@qcode{'.'}), which is commonly used as a separator
     ## between base-filename and extension, but it is an invalid character for
     ## base64 encoded strings.  For multiple images, @var{image} must be a cell
-    ## array of character vectors explicitly containing either multiple
-    ## filenames or mulitple base64 encoded string representations of images.
-    ## Image files are read and base64 encoded when @code{query} is called.
+    ## array of character vectors, which can contain both multiple filenames and
+    ## multiple base64 encoded string representations of images.  Image files
+    ## are read and base64 encoded when @code{query} is called.
     ##
     ## @code{query (@var{llm}, @var{prompt}, @var{format})} also specifies a
     ## schema constraining the model's response to the structure it describes.
@@ -1135,12 +1135,12 @@ classdef ollama < handle
     ## @code{query (@var{llm})} does not make a request to the ollama server,
     ## but it sets the @qcode{'mode'} property in the ollama interface object
     ## @var{llm} to @qcode{'query'} for future requests.  Use this syntax to
-    ## switch from another inteface mode to query mode without making a request
+    ## switch from another interface mode to query mode without making a request
     ## to the server.
     ##
     ## An alternative method of calling the @code{query} method is by using
     ## direct subscripted reference to the ollama interface object @var{llm} as
-    ## long as it already set in query mode. The table below lists the
+    ## long as it is already set in query mode. The table below lists the
     ## equivalent syntaxes.
     ##
     ## @multitable @columnfractions 0.5 0.02 0.48
@@ -1191,13 +1191,6 @@ classdef ollama < handle
       endif
       ## Validate any images
       if (nargs > 2)
-        if (iscellstr (varargin{2}))
-          isfile = cellfun (@(x) any ('.' == x), varargin{2});
-          if (any (isfile(:)) && ! all (isfile(:)))
-            error (strcat ("ollama.query: IMAGE must either contain", ...
-                           " file names or base64_encoded strings."));
-          endif
-        endif
         [images, err] = __images__ (varargin{2});
         if (! isempty (err))
           error ("ollama.query: %s", err);
@@ -1266,9 +1259,9 @@ classdef ollama < handle
     ## @var{prompt} along with all previous requests and responses, made by the
     ## user and models during the same chat session, which is stored in the
     ## @qcode{'chatHistory'} property of the ollama interface object @var{llm}.
-    ## @var{prompt} must a character vector specifying the content in the user's
-    ## message parsed in the request as @qcode{"role":"user"}.  When no output
-    ## argument is requested, @code{chat} prints the response text in the
+    ## @var{prompt} must be a character vector specifying the content in the
+    ## user's message parsed in the request as @qcode{"role":"user"}.  When no
+    ## output argument is requested, @code{chat} prints the response text in the
     ## standard output (command window) with a custom display method so that
     ## words are not split between lines depending on the terminal size,
     ## preceded by the model's thinking when there is any and
@@ -1290,16 +1283,16 @@ classdef ollama < handle
     ## between base-filename and extension, but it is an invalid character for
     ## base64 encoded strings.  For multiple images, @var{image} must be a cell
     ## array of character vectors, which can contain both multiple filenames and
-    ## mulitple base64 encoded string representations of images.  Image files
+    ## multiple base64 encoded string representations of images.  Image files
     ## are read when @code{chat} is called, and every image is stored base64
     ## encoded with its prompt in the chat history.
     ##
-    ## @code{chat (@var{llm}, @var{tool_output}) syntax may be used to pass the
-    ## output results of a single @qcode{toolFunction} object or mulitple
+    ## @code{chat (@var{llm}, @var{tool_output})} syntax may be used to pass the
+    ## output results of a single @qcode{toolFunction} object or multiple
     ## @qcode{toolFunction} objects contained in a @qcode{toolRegistry}, which
     ## have been evaluated after a previous @qcode{"tool_calls"} request by the
     ## model, to the next message.  This syntax requires the @var{tool_output}
-    ## input argument to be a  @math{Nx2} cell array of character vectors, in
+    ## input argument to be an @math{Nx2} cell array of character vectors, in
     ## which the first column contains the output of each evaluated
     ## @qcode{toolFunction} object and the second column contains its respective
     ## function name.  Each row in @var{tool_output} corresponds to a separate
@@ -1350,21 +1343,19 @@ classdef ollama < handle
     ## @code{chat (@var{llm})} does not make a request to the ollama server,
     ## but it sets the @qcode{'mode'} property in the ollama interface object
     ## @var{llm} to @qcode{'chat'} for future requests.  Use this syntax to
-    ## switch from another inteface mode to chat mode without making a request
+    ## switch from another interface mode to chat mode without making a request
     ## to the server.  Switching to chat mode does not clear any existing chat
     ## history in @var{llm}.
     ##
     ## An alternative method of calling the @code{chat} method is by using
     ## direct subscripted reference to the ollama interface object @var{llm} as
-    ## long as it already set in chat mode. The table below lists the
+    ## long as it is already set in chat mode. The table below lists the
     ## equivalent syntaxes.
     ##
     ## @multitable @columnfractions 0.5 0.02 0.48
     ## @headitem @var{method calling} @tab @tab @var{object subscripted reference}
     ## @item @qcode{chat (@var{llm}, @var{prompt})} @tab @tab
     ## @qcode{@var{llm}(@var{prompt})}
-    ## @item @qcode{chat (@var{llm}, @var{prompt}, @var{image})} @tab @tab
-    ## @qcode{@var{llm}(@var{prompt}, @var{image})}
     ## @item @qcode{chat (@var{llm}, @var{prompt}, @var{image})} @tab @tab
     ## @qcode{@var{llm}(@var{prompt}, @var{image})}
     ## @item @qcode{@var{txt} = chat (@var{llm}, @var{prompt})} @tab @tab
@@ -1567,7 +1558,7 @@ classdef ollama < handle
     ## Show response statistics.
     ##
     ## @code{showStats (@var{llm})} displays the response statistics of the last
-    ## response returned from the ollama server intefaced by @var{llm}.  The
+    ## response returned from the ollama server interfaced by @var{llm}.  The
     ## type of request (e.g. query, chat, embed) does not alter the displayed
     ## statistics, which include the following parameters:
     ##
