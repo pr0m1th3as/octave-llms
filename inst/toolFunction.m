@@ -260,10 +260,12 @@ classdef toolFunction
     ## specified by @var{tool} according to the input arguments described by the
     ## LLM's tool calling response specified in @var{tool_call}, which can be a
     ## character vector containing the appropriate JSON string message or its
-    ## equivalent to a scalar structure.  The returned @var{tool_output} is a
-    ## @math{1x2} cell array of character vectors, in which the first element
-    ## contains the output of the evaluated @qcode{toolFunction} object and the
-    ## second element contains its corresponding function name.
+    ## equivalent structure array, one element per call.  The returned
+    ## @var{tool_output} is an @math{Nx2} cell array of character vectors with
+    ## a row for each call that names this tool, in the order of the calls, in
+    ## which the first element contains the output of the evaluated
+    ## @qcode{toolFunction} object and the second element contains its
+    ## corresponding function name.
     ##
     ## If @var{tool_call} names this tool but supplies arguments that do not
     ## match its parameters, the first element carries a diagnostic naming the
@@ -274,8 +276,8 @@ classdef toolFunction
     ## an answer.  The order of the supplied arguments is not significant, the
     ## members of a JSON object being unordered.
     ##
-    ## If @var{tool_call} names a different tool, an empty character vector is
-    ## returned so that a caller can dispatch over several tools.
+    ## If no call in @var{tool_call} names this tool, an empty character vector
+    ## is returned so that a caller can dispatch over several tools.
     ##
     ## @end deftypefn
     function tool_output = evalFunction (this, tool_call)
@@ -294,10 +296,25 @@ classdef toolFunction
       if (! isfield (tool_call, 'function'))
         error ("toolFunction.evalFunction: invalid TOOL_CALL structure.");
       endif
-      if (! strcmp (tool_call.function.name, this.name))
+      ## A model may call the same tool several times in one reply
+      tool_output = cell (0, 2);
+      for i = 1:numel (tool_call)
+        if (strcmp (tool_call(i).function.name, this.name))
+          tool_output(end+1,:) = {evalCall(this, tool_call(i)), this.name};
+        endif
+      endfor
+      if (isempty (tool_output))
         tool_output = '';
-        return;
       endif
+    endfunction
+
+  endmethods
+
+  methods (Access = private)
+
+    ## Output of the function handle for a single call, or a diagnostic for
+    ## arguments that do not match the parameters
+    function result = evalCall (this, tool_call)
       ## Get input arguments and validate their names and types
       ModelArgs = fieldnames (tool_call.function.arguments);
       toolFArgs = fieldnames (this.parameters);
@@ -329,7 +346,7 @@ classdef toolFunction
                          argList (missing), ...
                          paramList (toolFArgs, fieldnames (this.defaults)));
         endif
-        tool_output = {msg, this.name};
+        result = msg;
         return;
       endif
       ## Every omitted argument is filled from its default, so the handle is
@@ -348,7 +365,6 @@ classdef toolFunction
         ## string array does not, and it renders a logical as true/false.
         result = mat2str (result);
       endif
-      tool_output = {result, this.name};
     endfunction
 
   endmethods

@@ -119,6 +119,19 @@
 %! t = toolFunction ('add', 'Add two numbers.', @plus);
 %! t = addParameters (t, 'a', 'number', 'first addend');
 %! assert_equal (evalFunction (t, '{"id":"c1","function":{"name":"other","arguments":{"a":1}}}'), '');
+
+## A model may call the same tool several times in one reply; each call naming
+## the tool gets a row, in the order of the calls, and the others are skipped.
+%!test
+%! t = toolFunction ('add', 'Add.', @plus);
+%! t = addParameters (t, 'a', 'number', 'First');
+%! t = addParameters (t, 'b', 'number', 'Second');
+%! c = ['[{"function":{"name":"add","arguments":{"a":1,"b":2}}},', ...
+%!      '{"function":{"name":"other","arguments":{"x":1}}},', ...
+%!      '{"function":{"name":"add","arguments":{"a":3,"b":4}}}]'];
+%! assert_equal (evalFunction (t, c), {'3', 'add'; '7', 'add'});
+%! assert_equal (evalFunction (t, jsondecode (c, 'makeValidName', false)), ...
+%!               {'3', 'add'; '7', 'add'});
 %!error<toolFunction.evalFunction: unless a struct TOOL_CALL must be a nonempty character vector.> evalFunction (toolFunction ('n', 'd', @plus), 1)
 %!error<toolFunction.evalFunction: unless a struct TOOL_CALL must be a nonempty character vector.> evalFunction (toolFunction ('n', 'd', @plus), '')
 %!error<toolFunction.evalFunction: invalid JSON string.> evalFunction (toolFunction ('n', 'd', @plus), 'not json')
