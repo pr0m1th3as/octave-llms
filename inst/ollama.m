@@ -1323,7 +1323,29 @@ classdef ollama < handle
     ## none.  @var{toolCalls} can be passed to the @code{evalFunction} method of
     ## the @qcode{toolFunction} or @qcode{toolRegistry} object assigned to
     ## @qcode{tools}, whose output is the @var{tool_output} for the next call to
-    ## @code{chat}.
+    ## @code{chat}.  A model may call several tools in one reply, or call them
+    ## one reply at a time, so the calls are evaluated and their output returned
+    ## until the model answers with none, as in the following example.
+    ##
+    ## @example
+    ## @group
+    ## f = toolFunction ('factor', ...
+    ##                   'Return the prime factors of an integer.', @@factor);
+    ## f = addParameters (f, 'n', 'integer', 'The integer to factor.');
+    ## p = toolFunction ('isprime', ...
+    ##                   'Return true if an integer is prime.', @@isprime);
+    ## p = addParameters (p, 'n', 'integer', 'The integer to test.');
+    ## reg = toolRegistry (f, p);
+    ## llm = ollama ([], 'gpt-oss:20b', 'chat');
+    ## llm.tools = reg;
+    ## [txt, ~, toolCalls] = chat (llm, ['Is 2027 prime, and what are', ...
+    ##                                   ' the prime factors of 2026?']);
+    ## while (! isempty (toolCalls))
+    ##   [txt, ~, toolCalls] = chat (llm, evalFunction (reg, toolCalls));
+    ## endwhile
+    ## disp (txt)
+    ## @end group
+    ## @end example
     ##
     ## @code{chat (@var{llm})} does not make a request to the ollama server,
     ## but it sets the @qcode{'mode'} property in the ollama interface object
