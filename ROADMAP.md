@@ -48,7 +48,11 @@ the property gating. `query` and `chat` return the answer as text, with the
 thinking and the tool calls as further outputs; `chatHistory` holds one message
 per element in the server's own schema, images stored Base64-encoded, and
 `showHistory` and `clearHistory` count turns; the model's capabilities are kept
-from loading, so assigning `thinking` or `tools` contacts no server.
+from loading, so assigning `thinking` or `tools` contacts no server. A
+read-only `usage` table holds the tokens and durations of every request,
+printed replies show the answer alone unless `muteThinking` is turned off, and
+a live suite, run when `LLMS_TEST_MODEL` names a model, guards the wire
+protocol against server upgrades.
 
 ## Scope
 
@@ -69,25 +73,8 @@ Everything below is checked against those three lines.
 
 ## Milestone 1 — ground to build on (0.3.0)
 
-Structured output, the offline layer of the seam, one message representation
-and the capabilities kept from loading are delivered; see above. Three pieces
-remain, and all ship together in 0.3.0, which breaks compatibility on purpose.
-
-**A live layer under the offline tests.** A small suite that runs when a
-server answers and is skipped otherwise, guarding the wire protocol against
-server upgrades, which the recorded replies cannot see.
-
-**Per-call accounting.** `responseStats` keeps the most recent response, and
-`showStats` is unchanged. A read-only `usage` table adds one row per request:
-time, method, model, prompt and output tokens, total, load and evaluation
-durations, and the stop reason. It is held as a preallocated struct array and
-built as a table only when read; `clearHistory` leaves it, `clearUsage` resets
-it. An agent run is a dozen calls and a corpus ingest thousands; each becomes
-measurable, and the table goes straight into `statistics`.
-
-**Printed thinking muted by default.** `muteThinking` is `true`, as documented:
-with thinking returned as its own output, the flag governs only what `query`,
-`chat` and `showHistory` print, and the printed default is the answer alone.
+Delivered on `main`; see above. It ships as 0.3.0, which breaks compatibility
+on purpose.
 
 ## Milestone 2 — the semantic analysis stack (0.4.0)
 
