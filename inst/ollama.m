@@ -1799,12 +1799,36 @@ classdef ollama < handle
           endswitch
       endswitch
 
-      ## Chained references
-      if (! isempty (chain_s))
-        out = subsref (out, chain_s);
+      ## Chained references return every value they yield
+      if (isempty (chain_s))
+        varargout{1} = out;
+      else
+        [varargout{1:max (nargout, 1)}] = subsref (out, chain_s);
       endif
-      varargout{1} = out;
 
+    endfunction
+
+    ## Number of values a reference yields, so that a chained reference into a
+    ## property, as in {llm.chatHistory.role}, returns all of them
+    function n = numArgumentsFromSubscript (this, s, context)
+      n = 1;
+      if (numel (s) < 2 || ! strcmp (s(1).type, '.'))
+        return;
+      endif
+      val = subsref (this, s(1));
+      for k = 2:numel (s) - 1
+        val = subsref (val, s(k));
+      endfor
+      switch (s(end).type)
+        case '.'
+          if (isstruct (val))
+            n = numel (val);
+          endif
+        case '{}'
+          if (iscell (val))
+            n = numel (val(s(end).subs{:}));
+          endif
+      endswitch
     endfunction
 
     ## Class specific subscripted assignment

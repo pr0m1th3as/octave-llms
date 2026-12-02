@@ -526,6 +526,15 @@
 %! t = toolFunction ('add2', 'Add two numbers.', @(a, b) a + b);
 %! A.tools = t;
 %! assert_equal (class (A.tools), 'toolFunction');
+%! [~, ~, calls] = chat (A, 'Use the add2 tool to add 2 and 3.');
+%! assert_equal (numel (calls), 1);
+%! A.tools = [];
+%! assert_equal (A.tools, []);
+%! [~, ~, calls] = chat (A, 'Use the add2 tool to add 2 and 3.');
+%! assert_equal (calls, []);
+%! B = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%! B.tools = [];
+%! assert_equal (B.tools, []);
 %!shared t
 %! t = toolFunction ('add2', 'Add two numbers.', @(a, b) a + b);
 %!error<ollama.subsasgn: currently active model does not support 'thinking'> ...
