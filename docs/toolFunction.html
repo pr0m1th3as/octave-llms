@@ -47,11 +47,63 @@
             window.location.pathname + window.location.search);
         }
       });
+      // Let the browser's find-in-page reach the text inside a collapsed
+      // panel.  The attribute "hidden=until-found" is what makes content
+      // searchable and revealable; the style block below clears the
+      // "display: none" that would otherwise stop the attribute meaning
+      // anything, a box that is not generated having nothing to reveal.  Set
+      // it only where it is understood, which "content-visibility" is no test
+      // for, Firefox having shipped the two apart.  Where it is not, the panel
+      // keeps the user agent's plain [hidden] and the page behaves as before.
+      window.addEventListener ("DOMContentLoaded", () => {
+        if (! ("onbeforematch" in document.body)) { return; }
+        document.documentElement.classList.add ("until-found");
+        let panels = document.querySelectorAll (
+          ".collapse:not(.show):not(.navbar-collapse)");
+        for (let el of panels) {
+          el.setAttribute ("hidden", "until-found");
+          // Fired on a find-in-page hit, before the browser drops the
+          // attribute and scrolls to it.  Bootstrap keeps a panel's state in
+          // its class list, so adding the class here opens the panel in the
+          // same frame and leaves the button shutting it correctly afterwards.
+          // Bootstrap's own show () would animate against that scroll, and the
+          // attribute once dropped, "display: none" would take the panel back
+          // part way through.
+          el.addEventListener ("beforematch", () => {
+            el.classList.add ("show");
+            for (let b of document.querySelectorAll ("[data-bs-target]")) {
+              if (b.getAttribute ("data-bs-target") === "#" + el.id) {
+                b.setAttribute ("aria-expanded", "true");
+              }
+            }
+          });
+        }
+        // Drop the attribute before Bootstrap measures the panel it is opening,
+        // which it does after firing this; a revealable one measures nothing.
+        document.addEventListener ("show.bs.collapse", (e) => {
+          e.target.removeAttribute ("hidden");
+        });
+        // Restore it once the panel is shut, rather than while it is shutting.
+        document.addEventListener ("hidden.bs.collapse", (e) => {
+          if (! e.target.classList.contains ("navbar-collapse")) {
+            e.target.setAttribute ("hidden", "until-found");
+          }
+        });
+      });
     </script>
     <style>
-    h5.fs {
+    .fs {
     margin-top: -0.15em;
     margin-bottom: -0.15em;
+    }
+    .fs-last {
+    margin-bottom: calc(1rem - 0.15em);
+    }
+    p.description {
+    font-family: Consolas, "Courier New", monospace;
+    }
+    p.description code {
+    font-size: inherit;
     }
     h6:hover {
       color: gray;
@@ -90,6 +142,19 @@
     }
     [id^="togList"]:checked ~ .list{
       display:block;                        /* SHOW LIST (IF CHECKED) */
+    }
+    /* Bootstrap hides a collapsed panel with "display: none", which generates
+       no box, so the "content-visibility: hidden" the user agent gives
+       "hidden=until-found" could never apply and the text would stay beyond
+       find-in-page.  Clear that one declaration, and only where the script
+       above has found the attribute to be understood: an attribute selector
+       matches a value the browser does not understand, so an ungated rule
+       would leave every panel of an older browser standing open.  The
+       "!important" is required rather than decoration: the reboot carries
+       "[hidden] {display: none !important}", which the attribute itself brings
+       into play, and only another "!important" can outrank it. */
+    html.until-found .collapse[hidden="until-found"]:not(.show) {
+      display: block !important;
     }
     </style>
   </head>
@@ -199,7 +264,7 @@
               </div>
             </div>
             <div class="card-body">
-<dl><code><h5 class="description">llms: toolFunction</h5></code></dl>
+<p class="h5 description mb-3"><code>llms: toolFunction</code></p>
 <p> A toolFunction object for tool-calling capable models.
 </p>
 <div class="ms-5">
@@ -209,7 +274,7 @@
  the model.
 </p>
 <p><strong>Source Code: </strong>
-  <a href="https://github.com/pr0m1th3as/octave-llms/tree/main/inst/toolFunction.m">toolFunction</a>
+  <a href="https://github.com/pr0m1th3as/octave-llms/blob/9ce8a99/inst/toolFunction.m">toolFunction</a>
 </p>
 </div>
         <p class="lead my-3">The <code>toolFunction</code> class offers the following public methods:</p>
@@ -217,8 +282,8 @@
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#colapsibleConstructor"
-              aria-expanded="false" aria-controls="colapsibleConstructor">
+              data-bs-toggle="collapse" data-bs-target="#toolFunction_toolFunction"
+              aria-expanded="false" aria-controls="toolFunction_toolFunction">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -230,11 +295,9 @@ Create a tool function for LLMs.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="colapsibleConstructor">
+          <div class="collapse multi-collapse" id="toolFunction_toolFunction">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">toolFunction: <var>tool</var> = <b>toolFunction</b> (<var>name</var>, <var>description</var>, <var>handle</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs fs-last"><code>toolFunction: <var>tool</var> = <b>toolFunction</b> (<var>name</var>, <var>description</var>, <var>handle</var>)</code></p>
 <p> </p>
 <p> <code><var>tool</var> = toolFunction (<var>name</var>, <var>description</var>,
  <var>handle</var>)</code> creates a <code>toolFunction</code> object, which comprises an
@@ -259,8 +322,8 @@ Create a tool function for LLMs.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod1"
-              aria-expanded="false" aria-controls="collapseMethod1">
+              data-bs-toggle="collapse" data-bs-target="#toolFunction_addParameters"
+              aria-expanded="false" aria-controls="toolFunction_addParameters">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -272,13 +335,11 @@ Add an input parameter to the tool function.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod1">
+          <div class="collapse multi-collapse" id="toolFunction_addParameters">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">toolFunction: <var>tool</var> = <b>addParameters</b> (<var>tool</var>, <var>propName</var>, <var>propType</var>, <var>propDescription</var>)</code></h5></dt>
-<dt><code><h5 class="fs">toolFunction: <var>tool</var> = <b>addParameters</b> (<var>tool</var>, <var>propName</var>, <var>propType</var>, <var>propDescription</var>, <var>enum</var>)</code></h5></dt>
-<dt><code><h5 class="fs">toolFunction: <var>tool</var> = <b>addParameters</b> (&hellip;, <var>Name</var>, <var>Value</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs"><code>toolFunction: <var>tool</var> = <b>addParameters</b> (<var>tool</var>, <var>propName</var>, <var>propType</var>, <var>propDescription</var>)</code></p>
+<p class="h5 fs"><code>toolFunction: <var>tool</var> = <b>addParameters</b> (<var>tool</var>, <var>propName</var>, <var>propType</var>, <var>propDescription</var>, <var>enum</var>)</code></p>
+<p class="h5 fs fs-last"><code>toolFunction: <var>tool</var> = <b>addParameters</b> (&hellip;, <var>Name</var>, <var>Value</var>)</code></p>
 <p> </p>
 <p> <code>addParameters</code> appends the parameters of a single input argument
  into the <code>toolFunction</code> object so that the LLM can understand the
@@ -339,8 +400,8 @@ Add an input parameter to the tool function.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod2"
-              aria-expanded="false" aria-controls="collapseMethod2">
+              data-bs-toggle="collapse" data-bs-target="#toolFunction_evalFunction"
+              aria-expanded="false" aria-controls="toolFunction_evalFunction">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -352,21 +413,21 @@ Evaluate the tool function.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod2">
+          <div class="collapse multi-collapse" id="toolFunction_evalFunction">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">toolFunction: <var>tool_output</var> = <b>evalFunction</b> (<var>tool</var>, <var>tool_call</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs fs-last"><code>toolFunction: <var>tool_output</var> = <b>evalFunction</b> (<var>tool</var>, <var>tool_call</var>)</code></p>
 <p> </p>
 <p> <code><var>tool_output</var> = evalFunction (<var>tool</var>, <var>tool_call</var>)</code>
  evaluates the function handle of the <code>toolFunction</code> object
  specified by <var>tool</var> according to the input arguments described by the
  LLM&rsquo;s tool calling response specified in <var>tool_call</var>, which can be a
  character vector containing the appropriate JSON string message or its
- equivalent to a scalar structure.  The returned <var>tool_output</var> is a
- <math>1x2</math> cell array of character vectors, in which the first element
- contains the output of the evaluated <code>toolFunction</code> object and the
- second element contains its corresponding function name.
+ equivalent structure array, one element per call.  The returned
+ <var>tool_output</var> is an <em class="math">Nx2</em> cell array of character vectors with
+ a row for each call that names this tool, in the order of the calls, in
+ which the first element contains the output of the evaluated
+ <code>toolFunction</code> object and the second element contains its
+ corresponding function name.
 </p>
 <p> If <var>tool_call</var> names this tool but supplies arguments that do not
  match its parameters, the first element carries a diagnostic naming the
@@ -377,8 +438,8 @@ Evaluate the tool function.
  an answer.  The order of the supplied arguments is not significant, the
  members of a JSON object being unordered.
 </p>
-<p> If <var>tool_call</var> names a different tool, an empty character vector is
- returned so that a caller can dispatch over several tools.
+<p> If no call in <var>tool_call</var> names this tool, an empty character vector
+ is returned so that a caller can dispatch over several tools.
 </p>
 
 

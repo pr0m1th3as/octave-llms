@@ -47,11 +47,63 @@
             window.location.pathname + window.location.search);
         }
       });
+      // Let the browser's find-in-page reach the text inside a collapsed
+      // panel.  The attribute "hidden=until-found" is what makes content
+      // searchable and revealable; the style block below clears the
+      // "display: none" that would otherwise stop the attribute meaning
+      // anything, a box that is not generated having nothing to reveal.  Set
+      // it only where it is understood, which "content-visibility" is no test
+      // for, Firefox having shipped the two apart.  Where it is not, the panel
+      // keeps the user agent's plain [hidden] and the page behaves as before.
+      window.addEventListener ("DOMContentLoaded", () => {
+        if (! ("onbeforematch" in document.body)) { return; }
+        document.documentElement.classList.add ("until-found");
+        let panels = document.querySelectorAll (
+          ".collapse:not(.show):not(.navbar-collapse)");
+        for (let el of panels) {
+          el.setAttribute ("hidden", "until-found");
+          // Fired on a find-in-page hit, before the browser drops the
+          // attribute and scrolls to it.  Bootstrap keeps a panel's state in
+          // its class list, so adding the class here opens the panel in the
+          // same frame and leaves the button shutting it correctly afterwards.
+          // Bootstrap's own show () would animate against that scroll, and the
+          // attribute once dropped, "display: none" would take the panel back
+          // part way through.
+          el.addEventListener ("beforematch", () => {
+            el.classList.add ("show");
+            for (let b of document.querySelectorAll ("[data-bs-target]")) {
+              if (b.getAttribute ("data-bs-target") === "#" + el.id) {
+                b.setAttribute ("aria-expanded", "true");
+              }
+            }
+          });
+        }
+        // Drop the attribute before Bootstrap measures the panel it is opening,
+        // which it does after firing this; a revealable one measures nothing.
+        document.addEventListener ("show.bs.collapse", (e) => {
+          e.target.removeAttribute ("hidden");
+        });
+        // Restore it once the panel is shut, rather than while it is shutting.
+        document.addEventListener ("hidden.bs.collapse", (e) => {
+          if (! e.target.classList.contains ("navbar-collapse")) {
+            e.target.setAttribute ("hidden", "until-found");
+          }
+        });
+      });
     </script>
     <style>
-    h5.fs {
+    .fs {
     margin-top: -0.15em;
     margin-bottom: -0.15em;
+    }
+    .fs-last {
+    margin-bottom: calc(1rem - 0.15em);
+    }
+    p.description {
+    font-family: Consolas, "Courier New", monospace;
+    }
+    p.description code {
+    font-size: inherit;
     }
     h6:hover {
       color: gray;
@@ -90,6 +142,19 @@
     }
     [id^="togList"]:checked ~ .list{
       display:block;                        /* SHOW LIST (IF CHECKED) */
+    }
+    /* Bootstrap hides a collapsed panel with "display: none", which generates
+       no box, so the "content-visibility: hidden" the user agent gives
+       "hidden=until-found" could never apply and the text would stay beyond
+       find-in-page.  Clear that one declaration, and only where the script
+       above has found the attribute to be understood: an attribute selector
+       matches a value the browser does not understand, so an ungated rule
+       would leave every panel of an older browser standing open.  The
+       "!important" is required rather than decoration: the reboot carries
+       "[hidden] {display: none !important}", which the attribute itself brings
+       into play, and only another "!important" can outrank it. */
+    html.until-found .collapse[hidden="until-found"]:not(.show) {
+      display: block !important;
     }
     </style>
   </head>
@@ -199,7 +264,7 @@
               </div>
             </div>
             <div class="card-body">
-<dl><code><h5 class="description">llms: ollama</h5></code></dl>
+<p class="h5 description mb-3"><code>llms: ollama</code></p>
 <p> An ollama object interface with a running ollama server.
 </p>
 <div class="ms-5">
@@ -216,11 +281,12 @@
  schemes such as RAG, custom tooling, etc.
 </p>
 <p> <strong>See also: </strong>
-calendarDuration, 
-datetime
+  <a href="toolFunction.html">toolFunction</a>, 
+  <a href="toolRegistry.html">toolRegistry</a>, 
+  <a href="fig2base64.html">fig2base64</a>
 </p>
 <p><strong>Source Code: </strong>
-  <a href="https://github.com/pr0m1th3as/octave-llms/tree/main/inst/ollama.m">ollama</a>
+  <a href="https://github.com/pr0m1th3as/octave-llms/blob/9ce8a99/inst/ollama.m">ollama</a>
 </p>
 </div>
         <p class="lead my-3">The <code>ollama</code> class contains the following properties:</p>
@@ -228,8 +294,8 @@ datetime
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty1"
-              aria-expanded="false" aria-controls="collapseProperty1">
+              data-bs-toggle="collapse" data-bs-target="#ollama_runningModels"
+              aria-expanded="false" aria-controls="ollama_runningModels">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -241,9 +307,8 @@ Display running models.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty1">
+          <div class="collapse multi-collapse" id="ollama_runningModels">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> Displays the models that are currently loaded in ollama server&rsquo;s memory.
 </p>
@@ -256,8 +321,57 @@ Display running models.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty2"
-              aria-expanded="false" aria-controls="collapseProperty2">
+              data-bs-toggle="collapse" data-bs-target="#ollama_usage"
+              aria-expanded="false" aria-controls="ollama_usage">
+              <div class="row align-items-center">
+                <div class="col-4">
+                  <h4 class="d-inline-block mr-4">
+                    <b><code>usage</code></b>
+                  </h4>
+                </div>
+                <div class="col-8">
+Usage of every request.
+                </div>
+              </div>
+          </div>
+          <div class="collapse multi-collapse" id="ollama_usage">
+            <div class="border-bottom py-2">
+<p> </p>
+<p> A table with one row for each successful <code>query</code>, <code>chat</code> and
+ <code>embed</code> request, in order, and the following variables:
+</p>
+<ul>
+<li> <code>Time</code>: the local time the response arrived, as a character
+ vector in the format <code>'yyyy-mm-ddTHH:MM:SS'</code>.
+</li><li> <code>Method</code>: <code>'query'</code>, <code>'chat'</code> or <code>'embed'</code>.
+</li><li> <code>Model</code>: the model that answered.
+</li><li> <code>PromptTokens</code>: the number of tokens in the request.
+</li><li> <code>OutputTokens</code>: the number of tokens in the response.
+</li><li> <code>TotalDuration</code>, <code>LoadDuration</code>,
+ <code>EvalDuration</code>: the total time of the request, the time spent
+ loading the model and the time spent generating the response, in
+ seconds.
+</li><li> <code>StopReason</code>: why the model stopped, such as
+ <code>'stop'</code> or <code>'length'</code>.
+</li></ul>
+
+<p> A value the server does not report is <code>NaN</code>, or empty for
+ <code>StopReason</code>; an embedding has no output tokens, evaluation time or
+ stop reason.  <code>responseStats</code> holds the full statistics of the
+ last response only.  <code>usage</code> is read only; use <code>clearUsage</code>
+ to empty it.  <code>clearHistory</code> does not affect it.
+</p>
+
+
+            </div>
+          </div>
+        </div>
+
+        <div class="container-xl my-1">
+          <div class="row">
+            <button class="btn btn-light btn-sm w-100 text-start" type="button"
+              data-bs-toggle="collapse" data-bs-target="#ollama_mode"
+              aria-expanded="false" aria-controls="ollama_mode">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -269,9 +383,8 @@ Inference mode.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty2">
+          <div class="collapse multi-collapse" id="ollama_mode">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> Specifies the inference mode that the ollama interface object will use
  to send requests to the ollama server.  Currently, the <code>'query'</code>,
@@ -288,8 +401,8 @@ Inference mode.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty3"
-              aria-expanded="false" aria-controls="collapseProperty3">
+              data-bs-toggle="collapse" data-bs-target="#ollama_serverURL"
+              aria-expanded="false" aria-controls="ollama_serverURL">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -301,9 +414,8 @@ URL of the ollama server.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty3">
+          <div class="collapse multi-collapse" id="ollama_serverURL">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> Specifies the network IP address and the port at which the ollama
  interface object is connected to.
@@ -317,8 +429,8 @@ URL of the ollama server.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty4"
-              aria-expanded="false" aria-controls="collapseProperty4">
+              data-bs-toggle="collapse" data-bs-target="#ollama_availableModels"
+              aria-expanded="false" aria-controls="ollama_availableModels">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -330,9 +442,8 @@ Display available models.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty4">
+          <div class="collapse multi-collapse" id="ollama_availableModels">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> Displays the models that are currently available in ollama server.
 </p>
@@ -345,8 +456,41 @@ Display available models.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty5"
-              aria-expanded="false" aria-controls="collapseProperty5">
+              data-bs-toggle="collapse" data-bs-target="#ollama_capabilities"
+              aria-expanded="false" aria-controls="ollama_capabilities">
+              <div class="row align-items-center">
+                <div class="col-4">
+                  <h4 class="d-inline-block mr-4">
+                    <b><code>capabilities</code></b>
+                  </h4>
+                </div>
+                <div class="col-8">
+Capabilities of the active model.
+                </div>
+              </div>
+          </div>
+          <div class="collapse multi-collapse" id="ollama_capabilities">
+            <div class="border-bottom py-2">
+<p> </p>
+<p> A cell array of character vectors listing what the active model can do,
+ as reported by the ollama server when the model is loaded, such as
+ <code>'completion'</code>, <code>'vision'</code>, <code>'tools'</code>,
+ <code>'thinking'</code> or <code>'embedding'</code>.  Assigning <code>thinking</code>
+ or <code>tools</code> is checked against it without contacting the server.
+ It is empty when no model is active, and loading a model refreshes it.
+ <code>capabilities</code> is read only.
+</p>
+
+
+            </div>
+          </div>
+        </div>
+
+        <div class="container-xl my-1">
+          <div class="row">
+            <button class="btn btn-light btn-sm w-100 text-start" type="button"
+              data-bs-toggle="collapse" data-bs-target="#ollama_responseStats"
+              aria-expanded="false" aria-controls="ollama_responseStats">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -358,9 +502,8 @@ Response Statistics of LLM.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty5">
+          <div class="collapse multi-collapse" id="ollama_responseStats">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> Contains various metrics about the last processed request and the
  response returned from the ollama server.
@@ -374,8 +517,8 @@ Response Statistics of LLM.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty6"
-              aria-expanded="false" aria-controls="collapseProperty6">
+              data-bs-toggle="collapse" data-bs-target="#ollama_chatHistory"
+              aria-expanded="false" aria-controls="ollama_chatHistory">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -387,17 +530,28 @@ Chat history of current session.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty6">
+          <div class="collapse multi-collapse" id="ollama_chatHistory">
             <div class="border-bottom py-2">
-
 <p> </p>
-<p> Contains an <math>Nx3</math> cell array with the history of user prompts,
- images (if any), and models response for a given chat session. The first
- column contains character vectors with the user&rsquo;s prompts, the second
- column contains a nested cell array with any images attached to the
- corresponding user prompt (otherwise it is empty), and the third column
- contains the model&rsquo;s responses.  By default, <code>chatHistory</code> is an
- empty cell array, and it is only populated while in  <code>'chat'</code> mode.
+<p> Contains an <em class="math">Nx1</em> structure array with one element per message of
+ the chat session, in order, and the following fields:
+</p>
+<ul>
+<li> <code>role</code>: <code>'user'</code> for a prompt, <code>'assistant'</code>
+ for a response of the model, or <code>'tool'</code> for the output of an
+ evaluated tool.
+</li><li> <code>content</code>: the text of the message.
+</li><li> <code>thinking</code>: the model&rsquo;s thinking, empty if there is none.
+</li><li> <code>toolCalls</code>: the model&rsquo;s tool calls as a structure array,
+ empty if there are none.
+</li><li> <code>images</code>: a cell array of base64 encoded images sent with a
+ prompt, empty if there are none.
+</li><li> <code>toolName</code>: the name of the tool whose output the message
+ holds, empty for other messages.
+</li></ul>
+
+<p> The system message is not part of it.  By default, <code>chatHistory</code>
+ is empty, and only the <code>chat</code> method adds to it.
 </p>
 
 
@@ -408,8 +562,8 @@ Chat history of current session.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty7"
-              aria-expanded="false" aria-controls="collapseProperty7">
+              data-bs-toggle="collapse" data-bs-target="#ollama_activeModel"
+              aria-expanded="false" aria-controls="ollama_activeModel">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -421,9 +575,8 @@ The model to be used for any user request for inference.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty7">
+          <div class="collapse multi-collapse" id="ollama_activeModel">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> The name of the model that will be used for generating the response to
  the next user request.  This is empty upon construction and it must be
@@ -438,8 +591,8 @@ The model to be used for any user request for inference.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty8"
-              aria-expanded="false" aria-controls="collapseProperty8">
+              data-bs-toggle="collapse" data-bs-target="#ollama_readTimeout"
+              aria-expanded="false" aria-controls="ollama_readTimeout">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -451,9 +604,8 @@ Network read timeout.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty8">
+          <div class="collapse multi-collapse" id="ollama_readTimeout">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> The time in seconds that the ollama interface object will wait for a
  server response before closing the connection with an error.
@@ -467,8 +619,8 @@ Network read timeout.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty9"
-              aria-expanded="false" aria-controls="collapseProperty9">
+              data-bs-toggle="collapse" data-bs-target="#ollama_writeTimeout"
+              aria-expanded="false" aria-controls="ollama_writeTimeout">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -480,9 +632,8 @@ Network write timeout.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty9">
+          <div class="collapse multi-collapse" id="ollama_writeTimeout">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> The time in seconds that the ollama interface object will wait for a
  request to be successfully sent to the server before closing the
@@ -497,8 +648,8 @@ Network write timeout.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty10"
-              aria-expanded="false" aria-controls="collapseProperty10">
+              data-bs-toggle="collapse" data-bs-target="#ollama_options"
+              aria-expanded="false" aria-controls="ollama_options">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -510,9 +661,8 @@ Custom options.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty10">
+          <div class="collapse multi-collapse" id="ollama_options">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> A structure containing fields as optional parameters to be passed to a
  model for inference at runtime.  By default, this is an empty structure,
@@ -530,8 +680,8 @@ Custom options.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty11"
-              aria-expanded="false" aria-controls="collapseProperty11">
+              data-bs-toggle="collapse" data-bs-target="#ollama_systemMessage"
+              aria-expanded="false" aria-controls="ollama_systemMessage">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -543,9 +693,8 @@ System message.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty11">
+          <div class="collapse multi-collapse" id="ollama_systemMessage">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> A character vector containing the system message, which may be used to
  provide crucial context and instructions that guide how the model behaves
@@ -566,8 +715,8 @@ System message.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty12"
-              aria-expanded="false" aria-controls="collapseProperty12">
+              data-bs-toggle="collapse" data-bs-target="#ollama_thinking"
+              aria-expanded="false" aria-controls="ollama_thinking">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -579,9 +728,8 @@ Flag for thinking.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty12">
+          <div class="collapse multi-collapse" id="ollama_thinking">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> A logical scalar or a character vector specifying the thinking status of
  the active model.  By default, the thinking status is set to <code>true</code>
@@ -606,8 +754,8 @@ Flag for thinking.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty13"
-              aria-expanded="false" aria-controls="collapseProperty13">
+              data-bs-toggle="collapse" data-bs-target="#ollama_tools"
+              aria-expanded="false" aria-controls="ollama_tools">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -619,9 +767,8 @@ Function tools for tool-capable models.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty13">
+          <div class="collapse multi-collapse" id="ollama_tools">
             <div class="border-bottom py-2">
-
 <p> </p>
 <p> A <code>toolFunction</code> object or a <code>toolRegistry</code> object (merely an
  indexed collection of toolFunction objects), which are available to the
@@ -629,7 +776,8 @@ Function tools for tool-capable models.
  available.  Unless an active model capable of tool calling is set, the
  <code>tools</code> property is empty.  Moreover, tools can only be assigned
  when the active model is tool capable.  Use dot notation to access and/or
- assign a <code>toolFunction</code> object or a <code>toolRegistry</code> object.
+ assign a <code>toolFunction</code> object or a <code>toolRegistry</code> object,
+ or an empty array, as in <code><var>llm</var>.tools = []</code>, to remove them.
 </p>
 
 
@@ -640,8 +788,8 @@ Function tools for tool-capable models.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseProperty14"
-              aria-expanded="false" aria-controls="collapseProperty14">
+              data-bs-toggle="collapse" data-bs-target="#ollama_muteThinking"
+              aria-expanded="false" aria-controls="ollama_muteThinking">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -653,16 +801,16 @@ Flag for displaying thinking.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseProperty14">
+          <div class="collapse multi-collapse" id="ollama_muteThinking">
             <div class="border-bottom py-2">
-
 <p> </p>
-<p> A logical scalar specifying whether to display thinking text or not.  It
- only applies when <code>thinking</code> is enabled and no output argument is
- requested from <code>query</code> and <code>chat</code> methods.  It also applies to
- the <code>showHistory</code> method, when model responses contain thinking
- text. By default, <code>muteThinking</code> is <code>true</code>.  Use dot notation
- to access and/or modify the default value.
+<p> A logical scalar specifying whether to print the model&rsquo;s thinking text
+ or not.  It applies when no output argument is requested from the
+ <code>query</code> and <code>chat</code> methods, and to the <code>showHistory</code>
+ method; the thinking is returned as an output argument and kept in the
+ chat history either way.  By default, <code>muteThinking</code> is
+ <code>true</code>.  Use dot notation to access and/or modify the default
+ value.
 </p>
 
 
@@ -675,8 +823,8 @@ Flag for displaying thinking.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#colapsibleConstructor"
-              aria-expanded="false" aria-controls="colapsibleConstructor">
+              data-bs-toggle="collapse" data-bs-target="#ollama_ollama"
+              aria-expanded="false" aria-controls="ollama_ollama">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -688,13 +836,11 @@ Create an ollama interface object.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="colapsibleConstructor">
+          <div class="collapse multi-collapse" id="ollama_ollama">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <var>llm</var> = <b>ollama</b> (<var>serverURL</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <var>llm</var> = <b>ollama</b> (<var>serverURL</var>, <var>model</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <var>llm</var> = <b>ollama</b> (<var>serverURL</var>, <var>model</var>, <var>mode</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs"><code>ollama: <var>llm</var> = <b>ollama</b> (<var>serverURL</var>)</code></p>
+<p class="h5 fs"><code>ollama: <var>llm</var> = <b>ollama</b> (<var>serverURL</var>, <var>model</var>)</code></p>
+<p class="h5 fs fs-last"><code>ollama: <var>llm</var> = <b>ollama</b> (<var>serverURL</var>, <var>model</var>, <var>mode</var>)</code></p>
 <p> </p>
 <p> <code><var>llm</var> = ollama (<var>serverURL</var>)</code> creates an ollama interface
  object, which allows communication with an ollama server accesible at
@@ -706,9 +852,9 @@ Create an ollama interface object.
 <p> <code><var>llm</var> = ollama (<var>serverURL</var>, <var>model</var>)</code> also specifies
  the active model of the ollama interface <var>llm</var> which will be used for
  inference.  <var>model</var> must be a character vector specifying an existing
- model at the ollama server.  If the requested model is not available, a
- warning is emitted and no model is set active, which is the default
- behavior when <code>ollama</code> is called with fewer arguments.  An active
+ model at the ollama server.  If the requested model is not available, or
+ cannot be loaded, an error is raised.  Without <var>model</var>, no model is
+ set active.  An active
  model is mandatory before starting any communication with the ollama
  server.  Use the <code>listModels</code> class method to see the all models
  available in the server instance that <var>llm</var> is interfacing with.  Use
@@ -738,8 +884,8 @@ Create an ollama interface object.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod1"
-              aria-expanded="false" aria-controls="collapseMethod1">
+              data-bs-toggle="collapse" data-bs-target="#ollama_listModels"
+              aria-expanded="false" aria-controls="ollama_listModels">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -751,13 +897,11 @@ List available models in ollama server.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod1">
+          <div class="collapse multi-collapse" id="ollama_listModels">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <var>list</var> = <b>listModels</b> (<var>llm</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <var>list</var> = <b>listModels</b> (<var>llm</var>, <var>outtype</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>listModels</b> (&hellip;)</code></h5></dt>
-</dl>
+<p class="h5 fs"><code>ollama: <var>list</var> = <b>listModels</b> (<var>llm</var>)</code></p>
+<p class="h5 fs"><code>ollama: <var>list</var> = <b>listModels</b> (<var>llm</var>, <var>outtype</var>)</code></p>
+<p class="h5 fs fs-last"><code>ollama: <b>listModels</b> (&hellip;)</code></p>
 <p> </p>
 <p> <code><var>list</var> = listModels (<var>llm</var>)</code> returns a cell array of
  character vectors in <var>list</var> with the names of the models, which are
@@ -765,7 +909,7 @@ List available models in ollama server.
  equivalent to accessing the <code>availableModels</code> property with the
  syntax <code><var>list</var> = <var>llm</var>.availableModels</code>.
 </p>
-<p> <code><var>list</var> = listModels (<var>lllm</var>, <var>outtype</var>)</code> also specifies
+<p> <code><var>list</var> = listModels (<var>llm</var>, <var>outtype</var>)</code> also specifies
  the data type of the output argument <var>list</var>.  <var>outtype</var> must be a
  character vector with any of the following options:
 </p>
@@ -777,9 +921,10 @@ List available models in ollama server.
  the json string response returned from the ollama server.  Use this
  option if you want to access all the details about the models available
  in the ollama server.
-</li><li> <code>'table'</code> returns <var>list</var> as a table with the most
- important information about the available models in specific table
- variables.
+</li><li> <code>'table'</code> returns <var>list</var> as a table with a row for each
+ available model, named after it, and the variables <code>family</code>,
+ <code>format</code>, <code>parameter</code> (the parameter count),
+ <code>quantization</code> and <code>size</code> (in bytes).
 </li></ul>
 
 <p> <code>listModels (&hellip;)</code> will display the output requested according
@@ -796,8 +941,8 @@ List available models in ollama server.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod2"
-              aria-expanded="false" aria-controls="collapseMethod2">
+              data-bs-toggle="collapse" data-bs-target="#ollama_listRunningModels"
+              aria-expanded="false" aria-controls="ollama_listRunningModels">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -809,13 +954,11 @@ List currently running models in ollama server.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod2">
+          <div class="collapse multi-collapse" id="ollama_listRunningModels">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <var>list</var> = <b>listRunningModels</b> (<var>llm</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <var>list</var> = <b>listRunningModels</b> (<var>llm</var>, <var>outtype</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>listRunningModels</b> (&hellip;)</code></h5></dt>
-</dl>
+<p class="h5 fs"><code>ollama: <var>list</var> = <b>listRunningModels</b> (<var>llm</var>)</code></p>
+<p class="h5 fs"><code>ollama: <var>list</var> = <b>listRunningModels</b> (<var>llm</var>, <var>outtype</var>)</code></p>
+<p class="h5 fs fs-last"><code>ollama: <b>listRunningModels</b> (&hellip;)</code></p>
 <p> </p>
 <p> <code><var>list</var> = listRunningModels (<var>llm</var>)</code> returns a cell array of
  character vectors in <var>list</var> with the names of the models, which are
@@ -823,7 +966,7 @@ List currently running models in ollama server.
  with.  This is equivalent to accessing the <code>runningModels</code> property
  with the syntax <code><var>list</var> = <var>llm</var>.runningModels</code>.
 </p>
-<p> <code><var>list</var> = listRunningModels (<var>lllm</var>, <var>outtype</var>)</code> also
+<p> <code><var>list</var> = listRunningModels (<var>llm</var>, <var>outtype</var>)</code> also
  specifies the data type of the output argument <var>list</var>.  <var>outtype</var>
  must be a character vector with any of the following options:
 </p>
@@ -833,14 +976,15 @@ List currently running models in ollama server.
  running on the ollama server for better memory management.
 </li><li> <code>'json'</code> returns <var>list</var> as a character vector containing
  the json string response returned from the ollama server.  Use this
- option if you want to access all the details about currnently running
+ option if you want to access all the details about currently running
  models.
-</li><li> <code>'table'</code> returns <var>list</var> as a table with the most
- important information about the currently running models in specific
- table variables.
+</li><li> <code>'table'</code> returns <var>list</var> as a table with a row for each
+ running model, named after it, and the variables <code>family</code>,
+ <code>format</code>, <code>parameter</code> (the parameter count),
+ <code>quantization</code> and <code>size</code> (in bytes).
 </li></ul>
 
-<p> <code>listModels (&hellip;)</code> will display the output requested according
+<p> <code>listRunningModels (&hellip;)</code> will display the output requested according
  to the previous syntaxes to the standard output instead of returning it
  to an output argument.  This syntax is not valid for the <code>'json'</code>
  option, which requires an output argument.
@@ -854,8 +998,8 @@ List currently running models in ollama server.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod3"
-              aria-expanded="false" aria-controls="collapseMethod3">
+              data-bs-toggle="collapse" data-bs-target="#ollama_copyModel"
+              aria-expanded="false" aria-controls="ollama_copyModel">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -867,11 +1011,9 @@ Copy model in ollama server.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod3">
+          <div class="collapse multi-collapse" id="ollama_copyModel">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>copyModel</b> (<var>llm</var>, <var>source</var>, <var>target</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs fs-last"><code>ollama: <b>copyModel</b> (<var>llm</var>, <var>source</var>, <var>target</var>)</code></p>
 <p> </p>
 <p> <code>copyModel (<var>llm</var>, <var>source</var>, <var>target</var>)</code> copies the model
  specified by <var>source</var> into a new model named after <var>target</var> in
@@ -893,8 +1035,8 @@ Copy model in ollama server.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod4"
-              aria-expanded="false" aria-controls="collapseMethod4">
+              data-bs-toggle="collapse" data-bs-target="#ollama_deleteModel"
+              aria-expanded="false" aria-controls="ollama_deleteModel">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -906,11 +1048,9 @@ Delete model in ollama server.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod4">
+          <div class="collapse multi-collapse" id="ollama_deleteModel">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>deleteModel</b> (<var>llm</var>, <var>target</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs fs-last"><code>ollama: <b>deleteModel</b> (<var>llm</var>, <var>target</var>)</code></p>
 <p> </p>
 <p> <code>deleteModel (<var>llm</var>, <var>target</var>)</code> deletes the model specified
  by <var>target</var> in the ollama server interfaced by <var>llm</var>.
@@ -918,7 +1058,8 @@ Delete model in ollama server.
  or an integer scalar value indexing an existing model in
  <code><var>llm</var>.availableModels</code>.  If successful, the available models
  in the <code><var>llm</var>.availableModels</code> property are updated, otherwise,
- an error is returned.
+ an error is returned.  Deleting the active model clears it as
+ <code>unloadModel</code> does.
 </p>
 
 
@@ -929,8 +1070,8 @@ Delete model in ollama server.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod5"
-              aria-expanded="false" aria-controls="collapseMethod5">
+              data-bs-toggle="collapse" data-bs-target="#ollama_loadModel"
+              aria-expanded="false" aria-controls="ollama_loadModel">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -942,11 +1083,9 @@ Load model in ollama server.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod5">
+          <div class="collapse multi-collapse" id="ollama_loadModel">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>loadModel</b> (<var>llm</var>, <var>target</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs fs-last"><code>ollama: <b>loadModel</b> (<var>llm</var>, <var>target</var>)</code></p>
 <p> </p>
 <p> <code>loadModel (<var>llm</var>, <var>target</var>)</code> loads the model specified by
  <var>target</var> in the ollama server interfaced by <var>llm</var>.  This syntax
@@ -957,9 +1096,13 @@ Load model in ollama server.
  character vector with the name of the model or an integer scalar value
  indexing an existing model in <code><var>llm</var>.availableModels</code>.
 </p>
-<p> If loading a model fails, an error message is returned and the properties
- <code>activeModel</code>, <code>thinking</code>, and <code>tools</code> are reset to
- their default values.
+<p> Loading a model reads its capabilities from the server into the
+ <code>capabilities</code> property, turns thinking on for a model capable of
+ it, removes any <code>tools</code> the model cannot call, and switches to
+ <code>'embed'</code> mode for an embedding model or from it for any other.
+ If the server cannot describe the model, an error is raised and the
+ interface is left as it was.  If the model cannot be loaded, an error is
+ raised and no model is left active, as after <code>unloadModel</code>.
 </p>
 <p> You can load multiple models conncurently and you are only limited by the
  hardware specifications of the ollama server, which <var>llm</var> interfaces
@@ -977,8 +1120,8 @@ Load model in ollama server.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod6"
-              aria-expanded="false" aria-controls="collapseMethod6">
+              data-bs-toggle="collapse" data-bs-target="#ollama_unloadModel"
+              aria-expanded="false" aria-controls="ollama_unloadModel">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -990,11 +1133,9 @@ Unload model in ollama server.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod6">
+          <div class="collapse multi-collapse" id="ollama_unloadModel">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>unloadModel</b> (<var>llm</var>, <var>target</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs fs-last"><code>ollama: <b>unloadModel</b> (<var>llm</var>, <var>target</var>)</code></p>
 <p> </p>
 <p> <code>unloadModel (<var>llm</var>, <var>target</var>)</code> unloads the model specified
  by <var>target</var> from memory of the ollama server interfaced by <var>llm</var>.
@@ -1005,8 +1146,10 @@ Unload model in ollama server.
  from memory after five minutes, unless otherwise instructed.
 </p>
 <p> If the model you unload is also the active model in the ollama interface
- object, then the <code>activeModel</code> property is also cleared.  You need
- to set an active model before inference.
+ object, then the <code>activeModel</code>, <code>capabilities</code>,
+ <code>thinking</code> and <code>tools</code> properties are also cleared, and
+ <code>'embed'</code> mode returns to <code>'query'</code>.  You need to set an
+ active model before inference.
 </p>
 
 
@@ -1017,8 +1160,8 @@ Unload model in ollama server.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod7"
-              aria-expanded="false" aria-controls="collapseMethod7">
+              data-bs-toggle="collapse" data-bs-target="#ollama_pullModel"
+              aria-expanded="false" aria-controls="ollama_pullModel">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -1030,11 +1173,9 @@ Download model from the ollama library into ollama server.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod7">
+          <div class="collapse multi-collapse" id="ollama_pullModel">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>pullModel</b> (<var>llm</var>, <var>target</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs fs-last"><code>ollama: <b>pullModel</b> (<var>llm</var>, <var>target</var>)</code></p>
 <p> </p>
 <p> <code>pullModel (<var>llm</var>, <var>target</var>)</code> downloads the model specified
  by <var>target</var> from the ollama library into the ollama server interfaced
@@ -1051,8 +1192,8 @@ Download model from the ollama library into ollama server.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod8"
-              aria-expanded="false" aria-controls="collapseMethod8">
+              data-bs-toggle="collapse" data-bs-target="#ollama_setOptions"
+              aria-expanded="false" aria-controls="ollama_setOptions">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -1064,11 +1205,9 @@ Set custom options for model inference.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod8">
+          <div class="collapse multi-collapse" id="ollama_setOptions">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>setOptions</b> (<var>llm</var>, <var>name</var>, <var>value</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs fs-last"><code>ollama: <b>setOptions</b> (<var>llm</var>, <var>name</var>, <var>value</var>)</code></p>
 <p> </p>
 <p> <code>setOptions (<var>llm</var>, <var>name</var>, <var>value</var>)</code> sets custom
  options to be parsed to the ollama server in order to tailor the
@@ -1097,18 +1236,18 @@ Set custom options for model inference.
  possible choices for each next token when generating responses by
  specifying how many of the most likely options to consider.</td></tr>
 <tr><td width="25%"><code>'top_p'</code></td><td width="2%"></td><td width="15%">double</td><td width="2%"></td><td width="56%">Sets the cumulative
- probability for nucleus sampling. It must be in the range <math>[0,1]</math>.</td></tr>
+ probability for nucleus sampling. It must be in the range <em class="math">[0,1]</em>.</td></tr>
 <tr><td width="25%"><code>'min_p'</code></td><td width="2%"></td><td width="15%">double</td><td width="2%"></td><td width="56%">Adjusts the sampling
  threshold in accordance with the model&rsquo;s confidence. Specifically, it
  scales the probability threshold based on the top token&rsquo;s probability,
  allowing the model to focus on high-confidence tokens when certain, and
  to consider a broader range of tokens when less confident.  It must be in
- the range <math>[0,1]</math>.</td></tr>
+ the range <em class="math">[0,1]</em>.</td></tr>
 <tr><td width="25%"><code>'typical_p'</code></td><td width="2%"></td><td width="15%">double</td><td width="2%"></td><td width="56%">Controls how
  conventional or creative the responses from a language model will be.  A
  higher typical_p value results in more expected and standard responses,
  while a lower value allows for more unusual and creative outputs.  It
- must be in the range <math>[0,1]</math>.</td></tr>
+ must be in the range <em class="math">[0,1]</em>.</td></tr>
 <tr><td width="25%"><code>'repeat_last_n'</code></td><td width="2%"></td><td width="15%">integer</td><td width="2%"></td><td width="56%">Defines how far
  back the model looks to avoid repetition.</td></tr>
 <tr><td width="25%"><code>'temperature'</code></td><td width="2%"></td><td width="15%">double</td><td width="2%"></td><td width="56%">Controls the
@@ -1162,7 +1301,7 @@ Set custom options for model inference.
  then <var>opts</var> is an empty structure.
 </p>
 <p> You can also set or clear a single custom option with direct assignment
- to the <code>options</code> property of the ollama inteface object by passing
+ to the <code>options</code> property of the ollama interface object by passing
  the <var>name</var>, <var>value</var> paired argument as a 2-element cell array.
  The equivalent syntax of <code>setOptions (<var>llm</var>, 'seed', []</code> is
  <code><var>llm</var>.options = {'seed', []}</code>.
@@ -1176,8 +1315,8 @@ Set custom options for model inference.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod9"
-              aria-expanded="false" aria-controls="collapseMethod9">
+              data-bs-toggle="collapse" data-bs-target="#ollama_showOptions"
+              aria-expanded="false" aria-controls="ollama_showOptions">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -1189,14 +1328,12 @@ Show custom options.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod9">
+          <div class="collapse multi-collapse" id="ollama_showOptions">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>showOptions</b> (<var>llm</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs fs-last"><code>ollama: <b>showOptions</b> (<var>llm</var>)</code></p>
 <p> </p>
 <p> <code>showOptions (<var>llm</var>)</code> displays any custom options that may be
- specified in the ollama inteface object <var>llm</var>.
+ specified in the ollama interface object <var>llm</var>.
 </p>
 
 
@@ -1207,8 +1344,8 @@ Show custom options.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod10"
-              aria-expanded="false" aria-controls="collapseMethod10">
+              data-bs-toggle="collapse" data-bs-target="#ollama_query"
+              aria-expanded="false" aria-controls="ollama_query">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -1220,16 +1357,15 @@ Query a model in ollama server.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod10">
+          <div class="collapse multi-collapse" id="ollama_query">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>query</b> (<var>llm</var>, <var>prompt</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>query</b> (<var>llm</var>, <var>prompt</var>, <var>image</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>query</b> (<var>llm</var>, <var>prompt</var>, <var>format</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>query</b> (<var>llm</var>, <var>prompt</var>, <var>image</var>, <var>format</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <var>txt</var> = <b>query</b> (&hellip;)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>query</b> (<var>llm</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs"><code>ollama: <b>query</b> (<var>llm</var>, <var>prompt</var>)</code></p>
+<p class="h5 fs"><code>ollama: <b>query</b> (<var>llm</var>, <var>prompt</var>, <var>image</var>)</code></p>
+<p class="h5 fs"><code>ollama: <b>query</b> (<var>llm</var>, <var>prompt</var>, <var>format</var>)</code></p>
+<p class="h5 fs"><code>ollama: <b>query</b> (<var>llm</var>, <var>prompt</var>, <var>image</var>, <var>format</var>)</code></p>
+<p class="h5 fs"><code>ollama: <var>txt</var> = <b>query</b> (&hellip;)</code></p>
+<p class="h5 fs"><code>ollama: [<var>txt</var>, <var>thinking</var>] = <b>query</b> (&hellip;)</code></p>
+<p class="h5 fs fs-last"><code>ollama: <b>query</b> (<var>llm</var>)</code></p>
 <p> </p>
 <p> <code>query (<var>llm</var>, <var>prompt</var>)</code> uses the <code>&quot;api/generate&quot;</code>
  API end point to make a request to the ollama server interfaced by
@@ -1237,9 +1373,9 @@ Query a model in ollama server.
  <var>prompt</var>, which must be a character vector.  When no output argument
  is requested, <code>query</code> prints the response text in the standard
  output (command window) with a custom display method so that words are
- not split between lines depending on the terminal size.  If an output
- argument is requested, the text is returned as a character vector and
- nothing gets displayed in the terminal.
+ not split between lines depending on the terminal size, preceded by the
+ model&rsquo;s thinking when there is any and <code>muteThinking</code> is
+ <code>false</code>.
 </p>
 <p> <code>query (<var>llm</var>, <var>prompt</var>, <var>image</var>)</code> also specifies an
  image or multiple images to be passed to the model along with the user&rsquo;s
@@ -1249,8 +1385,9 @@ Query a model in ollama server.
  a period character (<code>'.'</code>), which is commonly used as a separator
  between base-filename and extension, but it is an invalid character for
  base64 encoded strings.  For multiple images, <var>image</var> must be a cell
- array of character vectors explicitly containing either multiple
- filenames or mulitple base64 encoded string representations of images.
+ array of character vectors, which can contain both multiple filenames and
+ multiple base64 encoded string representations of images.  Image files
+ are read and base64 encoded when <code>query</code> is called.
 </p>
 <p> <code>query (<var>llm</var>, <var>prompt</var>, <var>format</var>)</code> also specifies a
  schema constraining the model&rsquo;s response to the structure it describes.
@@ -1270,17 +1407,22 @@ Query a model in ollama server.
 
 <p> <code><var>txt</var> = query (&hellip;)</code> returns the generated text to the
  output argument <var>txt</var> instead of displaying it to the terminal for
- any of the previous syntaxes.
+ any of the previous syntaxes.  <var>txt</var> is always a character vector,
+ whether thinking is enabled or not.
+</p>
+<p> <code>[<var>txt</var>, <var>thinking</var>] = query (&hellip;)</code> also returns the
+ model&rsquo;s thinking in <var>thinking</var>, a character vector which is empty
+ when thinking is disabled or the model returned none.
 </p>
 <p> <code>query (<var>llm</var>)</code> does not make a request to the ollama server,
  but it sets the <code>'mode'</code> property in the ollama interface object
  <var>llm</var> to <code>'query'</code> for future requests.  Use this syntax to
- switch from another inteface mode to query mode without making a request
+ switch from another interface mode to query mode without making a request
  to the server.
 </p>
 <p> An alternative method of calling the <code>query</code> method is by using
  direct subscripted reference to the ollama interface object <var>llm</var> as
- long as it already set in query mode. The table below lists the
+ long as it is already set in query mode. The table below lists the
  equivalent syntaxes.
 </p>
 <div class="table-responsive">
@@ -1304,8 +1446,8 @@ Query a model in ollama server.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod11"
-              aria-expanded="false" aria-controls="collapseMethod11">
+              data-bs-toggle="collapse" data-bs-target="#ollama_chat"
+              aria-expanded="false" aria-controls="ollama_chat">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -1317,16 +1459,15 @@ Query a model in ollama server.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod11">
+          <div class="collapse multi-collapse" id="ollama_chat">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>chat</b> (<var>llm</var>, <var>prompt</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>chat</b> (<var>llm</var>, <var>prompt</var>, <var>image</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>chat</b> (<var>llm</var>, <var>prompt</var>, <var>format</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>chat</b> (<var>llm</var>, {<var>tool_output</var>})</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <var>txt</var> = <b>chat</b> (&hellip;)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>chat</b> (<var>llm</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs"><code>ollama: <b>chat</b> (<var>llm</var>, <var>prompt</var>)</code></p>
+<p class="h5 fs"><code>ollama: <b>chat</b> (<var>llm</var>, <var>prompt</var>, <var>image</var>)</code></p>
+<p class="h5 fs"><code>ollama: <b>chat</b> (<var>llm</var>, <var>prompt</var>, <var>format</var>)</code></p>
+<p class="h5 fs"><code>ollama: <b>chat</b> (<var>llm</var>, {<var>tool_output</var>})</code></p>
+<p class="h5 fs"><code>ollama: <var>txt</var> = <b>chat</b> (&hellip;)</code></p>
+<p class="h5 fs"><code>ollama: [<var>txt</var>, <var>thinking</var>, <var>toolCalls</var>] = <b>chat</b> (&hellip;)</code></p>
+<p class="h5 fs fs-last"><code>ollama: <b>chat</b> (<var>llm</var>)</code></p>
 <p> </p>
 <p> <code>chat (<var>llm</var>, <var>prompt</var>)</code> uses the <code>&quot;api/chat&quot;</code> API
  end point to make a request to the ollama server interfaced by
@@ -1334,16 +1475,18 @@ Query a model in ollama server.
  <var>prompt</var> along with all previous requests and responses, made by the
  user and models during the same chat session, which is stored in the
  <code>'chatHistory'</code> property of the ollama interface object <var>llm</var>.
- <var>prompt</var> must a character vector specifying the content in the user&rsquo;s
- message parsed in the request as <code>&quot;role&quot;:&quot;user&quot;</code>.  When no output
- argument is requested, <code>chat</code> prints the response text in the
+ <var>prompt</var> must be a character vector specifying the content in the
+ user&rsquo;s message parsed in the request as <code>&quot;role&quot;:&quot;user&quot;</code>.  When no
+ output argument is requested, <code>chat</code> prints the response text in the
  standard output (command window) with a custom display method so that
- words are not split between lines depending on the terminal size.  If an
- output argument is requested, the text is returned as a character vector
- and nothing gets displayed in the terminal.  In either case, the response
- text is appended to the history chat, which can be displayed with the
- <code>showHistory</code> method or return as a cell array from
- <code><var>llm</var>.chatHistory</code>.  If you want to start a new chat session,
+ words are not split between lines depending on the terminal size,
+ preceded by the model&rsquo;s thinking when there is any and
+ <code>muteThinking</code> is <code>false</code>, or prints the model&rsquo;s tool calls
+ in JSON format when it makes any.  In either case, the prompt and the
+ response are appended as messages to the chat history, which can be
+ displayed with the <code>showHistory</code> method or returned as a structure
+ array from <code><var>llm</var>.chatHistory</code>.  If you want to start a new
+ chat session,
  you can either clear the chat history with the <code>clearHistory</code> method
  or create a new ollama interface object.
 </p>
@@ -1356,20 +1499,20 @@ Query a model in ollama server.
  between base-filename and extension, but it is an invalid character for
  base64 encoded strings.  For multiple images, <var>image</var> must be a cell
  array of character vectors, which can contain both multiple filenames and
- mulitple base64 encoded string representations of images.  Any images
- supplied along with a prompt during a chat session are also stored in the
- chat history.
+ multiple base64 encoded string representations of images.  Image files
+ are read when <code>chat</code> is called, and every image is stored base64
+ encoded with its prompt in the chat history.
 </p>
-<p> <code>chat (<var>llm</var>, <var>tool_output</var>) syntax may be used to pass the
- output results of a single <code>toolFunction</code> object or mulitple
+<p> <code>chat (<var>llm</var>, <var>tool_output</var>)</code> syntax may be used to pass the
+ output results of a single <code>toolFunction</code> object or multiple
  <code>toolFunction</code> objects contained in a <code>toolRegistry</code>, which
  have been evaluated after a previous <code>&quot;tool_calls&quot;</code> request by the
  model, to the next message.  This syntax requires the <var>tool_output</var>
- input argument to be a  <math>Nx2</math> cell array of character vectors, in
+ input argument to be an <em class="math">Nx2</em> cell array of character vectors, in
  which the first column contains the output of each evaluated
  <code>toolFunction</code> object and the second column contains its respective
  function name.  Each row in <var>tool_output</var> corresponds to a separate
- function, when multiple <code>toolFunction</code> objects have been evaluated.</code>
+ function, when multiple <code>toolFunction</code> objects have been evaluated.
 </p>
 <p> <code>chat (<var>llm</var>, <var>prompt</var>, <var>format</var>)</code> also specifies a
  schema constraining the model&rsquo;s response to the structure it describes,
@@ -1379,27 +1522,53 @@ Query a model in ollama server.
 </p>
 <p> <code><var>txt</var> = chat (&hellip;)</code> returns the generated text to the
  output argument <var>txt</var> instead of displaying it to the terminal for
- any of the previous syntaxes.  If thinking is enabled, then <var>txt</var> is
- a <math>2x1</math> cell array of character vectors with the first element
- containing the final answer and the second element the thinking process.
+ any of the previous syntaxes.  <var>txt</var> is always a character vector,
+ whether thinking is enabled or not.
 </p>
+<p> <code>[<var>txt</var>, <var>thinking</var>, <var>toolCalls</var>] = chat (&hellip;)</code>
+ also returns the model&rsquo;s thinking in <var>thinking</var>, a character vector
+ which is empty when there is none, and the model&rsquo;s tool calls in
+ <var>toolCalls</var>, a structure array which is empty when the model makes
+ none.  <var>toolCalls</var> can be passed to the <code>evalFunction</code> method of
+ the <code>toolFunction</code> or <code>toolRegistry</code> object assigned to
+ <code>tools</code>, whose output is the <var>tool_output</var> for the next call to
+ <code>chat</code>.  A model may call several tools in one reply, or call them
+ one reply at a time, so the calls are evaluated and their output returned
+ until the model answers with none, as in the following example.
+</p>
+<table><tr><td>&nbsp;</td><td><pre class="example"> f = toolFunction ('factor', ...
+                   'Return the prime factors of an integer.', @factor);
+ f = addParameters (f, 'n', 'integer', 'The integer to factor.');
+ p = toolFunction ('isprime', ...
+                   'Return true if an integer is prime.', @isprime);
+ p = addParameters (p, 'n', 'integer', 'The integer to test.');
+ reg = toolRegistry (f, p);
+ llm = ollama ([], 'gpt-oss:20b', 'chat');
+ llm.tools = reg;
+ [txt, ~, toolCalls] = chat (llm, ['Is 2027 prime, and what are', ...
+                                   ' the prime factors of 2026?']);
+ while (! isempty (toolCalls))
+   [txt, ~, toolCalls] = chat (llm, evalFunction (reg, toolCalls));
+ endwhile
+ disp (txt)
+</pre></td></tr></table>
+
 <p> <code>chat (<var>llm</var>)</code> does not make a request to the ollama server,
  but it sets the <code>'mode'</code> property in the ollama interface object
  <var>llm</var> to <code>'chat'</code> for future requests.  Use this syntax to
- switch from another inteface mode to chat mode without making a request
+ switch from another interface mode to chat mode without making a request
  to the server.  Switching to chat mode does not clear any existing chat
  history in <var>llm</var>.
 </p>
 <p> An alternative method of calling the <code>chat</code> method is by using
  direct subscripted reference to the ollama interface object <var>llm</var> as
- long as it already set in chat mode. The table below lists the
+ long as it is already set in chat mode. The table below lists the
  equivalent syntaxes.
 </p>
 <div class="table-responsive">
 <table class="table table-striped table-bordered table-sm">
 <thead class="table-primary"><tr><th width="50%"><var>method calling</var></th><th width="2%"></th><th width="48%"><var>object subscripted reference</var></th></tr></thead>
 <tr><td width="50%"><code>chat (<var>llm</var>, <var>prompt</var>)</code></td><td width="2%"></td><td width="48%"> <code><var>llm</var>(<var>prompt</var>)</code></td></tr>
-<tr><td width="50%"><code>chat (<var>llm</var>, <var>prompt</var>, <var>image</var>)</code></td><td width="2%"></td><td width="48%"> <code><var>llm</var>(<var>prompt</var>, <var>image</var>)</code></td></tr>
 <tr><td width="50%"><code>chat (<var>llm</var>, <var>prompt</var>, <var>image</var>)</code></td><td width="2%"></td><td width="48%"> <code><var>llm</var>(<var>prompt</var>, <var>image</var>)</code></td></tr>
 <tr><td width="50%"><code><var>txt</var> = chat (<var>llm</var>, <var>prompt</var>)</code></td><td width="2%"></td><td width="48%"> <code><var>txt</var> = <var>llm</var>(<var>prompt</var>)</code></td></tr>
 <tr><td width="50%"><code><var>txt</var> = chat (<var>llm</var>, <var>prompt</var>, <var>image</var>)</code>
@@ -1416,8 +1585,8 @@ Query a model in ollama server.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod12"
-              aria-expanded="false" aria-controls="collapseMethod12">
+              data-bs-toggle="collapse" data-bs-target="#ollama_embed"
+              aria-expanded="false" aria-controls="ollama_embed">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -1429,12 +1598,10 @@ Generate embeddings.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod12">
+          <div class="collapse multi-collapse" id="ollama_embed">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <var>vectors</var> = <b>embed</b> (<var>llm</var>, <var>input</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <var>vectors</var> = <b>embed</b> (<var>llm</var>, <var>input</var>, <var>dims</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs"><code>ollama: <var>vectors</var> = <b>embed</b> (<var>llm</var>, <var>input</var>)</code></p>
+<p class="h5 fs fs-last"><code>ollama: <var>vectors</var> = <b>embed</b> (<var>llm</var>, <var>input</var>, <var>dims</var>)</code></p>
 <p> </p>
 <p> <code><var>vectors</var> = embed (<var>llm</var>, <var>input</var>)</code> generates embedding
  <var>vectors</var> corresponding to the user&rsquo;s <var>input</var>, which can either
@@ -1450,6 +1617,10 @@ Generate embeddings.
  be a positive integer value, which overrides the default settings of the
  embedding model.
 </p>
+<p> In embedding mode, <code><var>llm</var>(<var>input</var>)</code> and
+ <code><var>llm</var>(<var>input</var>, <var>dims</var>)</code> are equivalent to the syntaxes
+ above.
+</p>
 
 
             </div>
@@ -1459,8 +1630,8 @@ Generate embeddings.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod13"
-              aria-expanded="false" aria-controls="collapseMethod13">
+              data-bs-toggle="collapse" data-bs-target="#ollama_showStats"
+              aria-expanded="false" aria-controls="ollama_showStats">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -1472,14 +1643,12 @@ Show response statistics.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod13">
+          <div class="collapse multi-collapse" id="ollama_showStats">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>showStats</b> (<var>llm</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs fs-last"><code>ollama: <b>showStats</b> (<var>llm</var>)</code></p>
 <p> </p>
 <p> <code>showStats (<var>llm</var>)</code> displays the response statistics of the last
- response returned from the ollama server intefaced by <var>llm</var>.  The
+ response returned from the ollama server interfaced by <var>llm</var>.  The
  type of request (e.g. query, chat, embed) does not alter the displayed
  statistics, which include the following parameters:
 </p>
@@ -1504,8 +1673,8 @@ Show response statistics.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod14"
-              aria-expanded="false" aria-controls="collapseMethod14">
+              data-bs-toggle="collapse" data-bs-target="#ollama_showHistory"
+              aria-expanded="false" aria-controls="ollama_showHistory">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -1517,42 +1686,39 @@ Display chat history.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod14">
+          <div class="collapse multi-collapse" id="ollama_showHistory">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>showHistory</b> (<var>llm</var>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>showHistory</b> (<var>llm</var>, <code>'all'</code>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>showHistory</b> (<var>llm</var>, <code>'last'</code>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>showHistory</b> (<var>llm</var>, <code>'first'</code>)</code></h5></dt>
-<dt><code><h5 class="fs">ollama: <b>showHistory</b> (<var>llm</var>, <var>idx</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs"><code>ollama: <b>showHistory</b> (<var>llm</var>)</code></p>
+<p class="h5 fs"><code>ollama: <b>showHistory</b> (<var>llm</var>, <code>'all'</code>)</code></p>
+<p class="h5 fs"><code>ollama: <b>showHistory</b> (<var>llm</var>, <code>'last'</code>)</code></p>
+<p class="h5 fs"><code>ollama: <b>showHistory</b> (<var>llm</var>, <code>'first'</code>)</code></p>
+<p class="h5 fs fs-last"><code>ollama: <b>showHistory</b> (<var>llm</var>, <var>idx</var>)</code></p>
 <p> </p>
 <p> <code>showHistory (<var>llm</var>)</code> displays the entire chat history stored in
- the ollama interface object <var>llm</var>.  The chat history is displayed in
- chronological order alternating between user&rsquo;s requests and the model&rsquo;s
- responses.  For any user&rsquo;s request that contained images, the filenames
- or the number of images (in case of base64 encoded images) are also
- listed below the corresponding request and before the subsequent
- response.
+ the ollama interface object <var>llm</var> in chronological order, one turn
+ after another.  A turn is a user&rsquo;s prompt and every message that follows
+ it up to the next prompt: the model&rsquo;s responses, any tool calls it made
+ and the outputs of the evaluated tools.  The number of images sent with a
+ prompt is listed below it, and the model&rsquo;s thinking is shown unless
+ <code>muteThinking</code> is <code>true</code>.
 </p>
-<p> <code>showHistory (<var>llm</var>), <code>'all'</code></code> is exactly the same as
+<p> <code>showHistory (<var>llm</var>, <code>'all'</code>)</code> is exactly the same as
  <code>showHistory (<var>llm</var>)</code>.
 </p>
-<p> <code>showHistory (<var>llm</var>), <code>'last'</code></code> displays only the last
- user-model interaction of the current chat session.
+<p> <code>showHistory (<var>llm</var>, <code>'last'</code>)</code> displays only the last
+ turn of the current chat session.
 </p>
-<p> <code>showHistory (<var>llm</var>), <code>'first'</code></code> displays only the first
- user-model interaction of the current chat session.
+<p> <code>showHistory (<var>llm</var>, <code>'first'</code>)</code> displays only the first
+ turn of the current chat session.
 </p>
-<p> <code>showHistory (<var>llm</var>), <var>idx</var></code> displays the user-model
- interactions specified by <var>idx</var>, which must be a scalar or a vector
- of integer values indexing the rows of the <math>Nx3</math> cell array
- comprising the <code>chatHistory</code> property in <var>llm</var>.
+<p> <code>showHistory (<var>llm</var>, <var>idx</var>)</code> displays the turns specified
+ by <var>idx</var>, which must be a positive integer scalar or vector indexing
+ the turns of the current chat session.
 </p>
 <p> <code>showHistory</code> is explicitly used for displaying the chat history and
  does not return any output argument.  If you want to retrieve the chat
- history in a cell array, you can access the <code>chatHistory</code> property
- directly, as in <code><var>hdata</var> = <var>llm</var>.chatHistory</code>.
+ history as a structure array, you can access the <code>chatHistory</code>
+ property directly, as in <code><var>hdata</var> = <var>llm</var>.chatHistory</code>.
 </p>
 
 
@@ -1563,8 +1729,8 @@ Display chat history.
         <div class="container-xl my-1">
           <div class="row">
             <button class="btn btn-light btn-sm w-100 text-start" type="button"
-              data-bs-toggle="collapse" data-bs-target="#collapseMethod15"
-              aria-expanded="false" aria-controls="collapseMethod15">
+              data-bs-toggle="collapse" data-bs-target="#ollama_clearHistory"
+              aria-expanded="false" aria-controls="ollama_clearHistory">
               <div class="row align-items-center">
                 <div class="col-4">
                   <h4 class="d-inline-block mr-4">
@@ -1576,37 +1742,68 @@ Clear chat history.
                 </div>
               </div>
           </div>
-          <div class="collapse multi-collapse" id="collapseMethod15">
+          <div class="collapse multi-collapse" id="ollama_clearHistory">
             <div class="border-bottom py-2">
-<dl>
-<dt><code><h5 class="fs">ollama: <b>clearHistory</b> (<var>llm</var>)</code></h5></dt>
-</dl>
+<p class="h5 fs"><code>ollama: <b>clearHistory</b> (<var>llm</var>)</code></p>
+<p class="h5 fs"><code>ollama: <b>clearHistory</b> (<var>llm</var>, <code>'all'</code>)</code></p>
+<p class="h5 fs"><code>ollama: <b>clearHistory</b> (<var>llm</var>, <code>'last'</code>)</code></p>
+<p class="h5 fs"><code>ollama: <b>clearHistory</b> (<var>llm</var>, <code>'first'</code>)</code></p>
+<p class="h5 fs fs-last"><code>ollama: <b>clearHistory</b> (<var>llm</var>, <var>idx</var>)</code></p>
 <p> </p>
 <p> <code>clearHistory (<var>llm</var>)</code> deletes the entire chat history in the
  ollama interface object <var>llm</var>.  Use this method to initialize a new
  chat session.
 </p>
-<p> <code>clearHistory (<var>llm</var>), <code>'all'</code></code> is exactly the same as
+<p> <code>clearHistory (<var>llm</var>, <code>'all'</code>)</code> is exactly the same as
  <code>clearHistory (<var>llm</var>)</code>.
 </p>
-<p> <code>clearHistory (<var>llm</var>), <code>'last'</code></code> deletes the last
- user-model interaction from the current chat session.  Use this option if
- you want to rephrase or modify the last request without clear the entire
- chat history.
+<p> <code>clearHistory (<var>llm</var>, <code>'last'</code>)</code> deletes the last turn
+ from the current chat session: the last prompt and every message that
+ follows it.  Use this option if you want to rephrase or modify the last
+ request without clearing the entire chat history.
 </p>
-<p> <code>showHistory (<var>llm</var>), <code>'first'</code></code> removes only the first
- user-model interaction from the current chat session.  Use this option if
- you want to discard the initial user-model interaction in order to
- experiment with the model&rsquo;s context size.
+<p> <code>clearHistory (<var>llm</var>, <code>'first'</code>)</code> deletes only the first
+ turn from the current chat session.  Use this option if you want to
+ discard the initial user-model interaction in order to experiment with
+ the model&rsquo;s context size.
 </p>
-<p> <code>showHistory (<var>llm</var>), <var>idx</var></code> deletes the user-model
- interactions specified by <var>idx</var>, which must be a scalar or a vector
- of integer values indexing the rows of the <math>Nx3</math> cell array
- comprising the <code>chatHistory</code> property in <var>llm</var>.
+<p> <code>clearHistory (<var>llm</var>, <var>idx</var>)</code> deletes the turns specified
+ by <var>idx</var>, which must be a positive integer scalar or vector of unique
+ values indexing the turns of the current chat session.
 </p>
-<p> Note that selectively deleting user-model interactions from the chat
- history also removes any images that may be integrated with the selected
- requests.
+<p> A turn is a user&rsquo;s prompt and every message that follows it up to the
+ next prompt, so deleting a turn also deletes any images sent with its
+ prompt, and never separates a tool call from the output of its tool.
+</p>
+
+
+            </div>
+          </div>
+        </div>
+
+        <div class="container-xl my-1">
+          <div class="row">
+            <button class="btn btn-light btn-sm w-100 text-start" type="button"
+              data-bs-toggle="collapse" data-bs-target="#ollama_clearUsage"
+              aria-expanded="false" aria-controls="ollama_clearUsage">
+              <div class="row align-items-center">
+                <div class="col-4">
+                  <h4 class="d-inline-block mr-4">
+                    <b><code>clearUsage</code></b>
+                  </h4>
+                </div>
+                <div class="col-8">
+Clear usage.
+                </div>
+              </div>
+          </div>
+          <div class="collapse multi-collapse" id="ollama_clearUsage">
+            <div class="border-bottom py-2">
+<p class="h5 fs fs-last"><code>ollama: <b>clearUsage</b> (<var>llm</var>)</code></p>
+<p> </p>
+<p> <code>clearUsage (<var>llm</var>)</code> deletes every row of the <code>usage</code>
+ table of the ollama interface object <var>llm</var>, leaving the chat history
+ as it is.
 </p>
 
 
