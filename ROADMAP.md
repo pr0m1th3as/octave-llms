@@ -40,31 +40,15 @@ being parsed by inspection. And tool calling *works*, which it had not in any
 earlier release — a full turn, from prompt through tool call and evaluation to
 the answer, now completes against a live server.
 
-**Self-tests have started, and they are not finished.** `toolFunction`,
-`toolRegistry` and the two constructor branches of `ollama` that raise before
-the server is contacted carry 73 built-in self-tests in `inst/tests/*.m-tst`,
-covering normal use, the encoded tool schema, optional parameters and every
-error branch those classes raise.
-
-**0.2.1 fixed four defects that only appeared once the package was used**, and
-the split in what could be tested is the argument for the seam below: the two
-`toolFunction` defects gained fifteen self-tests between them, while the two
-`ollama` defects gained none, because no object can be built without a server.
-They were verified by live runs instead, which is weaker and leaves nothing
-behind.
-
-The rest of the `ollama` class is not covered, for a structural reason worth
-stating plainly: **its constructor contacts the server**, so no `ollama` object
-can be built without one and almost nothing in the class is reachable offline.
-Closing that gap means either a seam that allows a fake transport or a suite
-that is honest about requiring a running server. Until then the class is
-verified by live runs, which is weaker.
-
-The cost of having had none is on record. The tool-calling path shipped in
-0.1.4 broken by six independent defects, each sufficient on its own to stop it,
-and every one on a branch that only executes when tools are in use. The paths
-without tools worked perfectly, which is exactly why it went out. Four of the
-six were reachable only by running against a real server.
+**On `main`, for 0.3.0,** every request of the `ollama` class goes through a
+replaceable transport, so the class is tested offline against replies recorded
+from a live server: 154 self-tests in `inst/tests/*.m-tst`, 81 of them for
+`ollama`, covering every branch of `query`, `chat` and `embed`, the history and
+the property gating. `query` and `chat` return the answer as text, with the
+thinking and the tool calls as further outputs; `chatHistory` holds one message
+per element in the server's own schema, images stored Base64-encoded, and
+`showHistory` and `clearHistory` count turns; the model's capabilities are kept
+from loading, so assigning `thinking` or `tools` contacts no server.
 
 ## Scope
 
@@ -85,43 +69,13 @@ Everything below is checked against those three lines.
 
 ## Milestone 1 — ground to build on (0.3.0)
 
-Structured output is delivered; see above. Five pieces remain, in this order,
-each resting on the one before. All five ship together in 0.3.0, which breaks
-compatibility on purpose.
+Structured output, the offline layer of the seam, one message representation
+and the capabilities kept from loading are delivered; see above. Three pieces
+remain, and all ship together in 0.3.0, which breaks compatibility on purpose.
 
-**A seam under the `ollama` class.** The class's constructor contacts the
-server, so no object can be built without one and almost nothing in the class
-is reachable by a test. Every call to `__ollama__` goes through a hidden
-property holding a function handle, `@__ollama__` by default and set only
-through a hidden constructor option. Tests are in two layers: offline
-self-tests in `inst/tests/ollama.m-tst`, where a stub returns JSON replies
-recorded once from a live server and kept as fixtures, so every branch of
-`query`, `chat`, `embed`, the property gating and the printing is covered in
-`pkg test` and in CI; and a small live suite that runs when a server answers and
-is skipped otherwise, guarding the wire protocol against server upgrades.
-
-**One message representation.** `query` and `chat` return the answer as a
-character vector whatever the model: `[txt, thinking, toolCalls] = chat (...)`
-and `[txt, thinking] = query (...)`, `thinking` empty and `toolCalls` the
-decoded struct array of the model's calls, empty when absent, ready for
-`evalFunction`. `chatHistory` is a read-only struct array with one element per
-message and the fields `role`, `content`, `thinking`, `toolCalls`, `images`
-and `toolName`, the server's message schema in the class's own spelling; the
-system message stays in `systemMessage`, sent first on every request. A tool
-round trip is four messages: user, assistant call, tool result, assistant
-answer. Images are read and Base64-encoded when the call is made, in `query`
-too, so a conversation replays exactly and saves with one `jsonencode`.
-`__ollama__` takes the struct array and assigns its text fields as strings, so
-invalid UTF-8 is still replaced when a request is written. `showHistory` and
-`clearHistory` count turns, a user message and everything up to the next, so
-removing one never separates a tool call from its result. This is the ground
-the agents milestone stands on.
-
-**Capabilities known at load.** `loadModel` fetches the model's description
-once and keeps its capabilities in a read-only `capabilities` property;
-assigning `thinking` or `tools` checks that property and never contacts the
-server, and a caller can see before a request whether the model takes images,
-tools or thinking. Loading the model again refreshes it.
+**A live layer under the offline tests.** A small suite that runs when a
+server answers and is skipped otherwise, guarding the wire protocol against
+server upgrades, which the recorded replies cannot see.
 
 **Per-call accounting.** `responseStats` keeps the most recent response, and
 `showStats` is unchanged. A read-only `usage` table adds one row per request:
