@@ -83,6 +83,22 @@ classdef ollama < handle
     availableModels = {''};
 
     ## -*- texinfo -*-
+    ## @deftp {ollama} {property} capabilities
+    ##
+    ## Capabilities of the active model.
+    ##
+    ## A cell array of character vectors listing what the active model can do,
+    ## as reported by the ollama server when the model is loaded, such as
+    ## @qcode{'completion'}, @qcode{'vision'}, @qcode{'tools'},
+    ## @qcode{'thinking'} or @qcode{'embedding'}.  Assigning @qcode{thinking}
+    ## or @qcode{tools} is checked against it without contacting the server.
+    ## It is empty when no model is active, and loading a model refreshes it.
+    ## @qcode{capabilities} is read only.
+    ##
+    ## @end deftp
+    capabilities = {};
+
+    ## -*- texinfo -*-
     ## @deftp {ollama} {property} responseStats
     ##
     ## Response Statistics of LLM.
@@ -328,8 +344,10 @@ classdef ollama < handle
       endif
       ## Make a model active (if requested AND if available)
       if (! isempty (model) && ischar (model) && isvector (model))
+        caps = readCapabilities (this, model);
         this.activeModel = model;
-        if (checkEmbedding (this))
+        this.capabilities = caps;
+        if (any (strcmp (caps, 'embedding')))
           [out, err] = this.transport ('loadModel', model, ...
                                        'embeddingModel', true, ...
                                        'serverURL', this.serverURL);
@@ -343,16 +361,13 @@ classdef ollama < handle
         endif
         if (err)
           this.activeModel = '';
+          this.capabilities = {};
           error ("ollama: model '%s' is not available.", model);
         endif
-        ## Query active model for information and set default thinking
-        ## to true if model is capable of thinking, unless mode == 'embed'
+        ## Thinking is on by default for a model capable of it, unless
+        ## mode == 'embed'
         if (! strcmp (this.mode, 'embed'))
-          if (checkThinking (this))
-            this.thinking = true;
-          else
-            this.thinking = false;
-          endif
+          this.thinking = any (strcmp (caps, 'thinking'));
         endif
       endif
     endfunction
@@ -590,8 +605,10 @@ classdef ollama < handle
         error (strcat ("ollama.loadModel: MODEL must be a character", ...
                        " vector or an index to 'availableModels'."));
       endif
+      caps = readCapabilities (this, model);
       this.activeModel = model;
-      if (checkEmbedding (this))
+      this.capabilities = caps;
+      if (any (strcmp (caps, 'embedding')))
         [out, err] = this.transport ('loadModel', model, ...
                                      'embeddingModel', true, ...
                                      'serverURL', this.serverURL);
@@ -606,18 +623,15 @@ classdef ollama < handle
       endif
       if (err)
         this.activeModel = '';
+        this.capabilities = {};
         this.thinking = [];
         this.tools = [];
         error ("ollama.loadModel: MODEL could not be loaded.");
       endif
-      ## Query active model for information and set default thinking
-      ## to true if model is capable of thinking, unless mode == 'embed'
+      ## Thinking is on by default for a model capable of it, unless
+      ## mode == 'embed'
       if (! strcmp (this.mode, 'embed'))
-        if (checkThinking (this))
-          this.thinking = true;
-        else
-          this.thinking = false;
-        endif
+        this.thinking = any (strcmp (caps, 'thinking'));
       endif
     endfunction
 
@@ -1693,6 +1707,10 @@ classdef ollama < handle
       fprintf ("\n  ollama interface in '%s' mode connected at: %s\n\n", ...
                this.mode, this.serverURL);
       fprintf ("%+25s: '%s'\n", 'activeModel', this.activeModel);
+      if (! isempty (this.capabilities))
+        fprintf ("%+25s: %s\n", 'capabilities', ...
+                 strjoin (this.capabilities, ', '));
+      endif
       if (islogical (this.thinking))
         if (this.thinking)
           fprintf ("%+25s: true\n", 'thinking');
@@ -1774,6 +1792,8 @@ classdef ollama < handle
                                            'serverURL', this.serverURL);
             case 'availableModels'
               out = this.availableModels;
+            case 'capabilities'
+              out = this.capabilities;
             case 'responseStats'
               out = this.responseStats;
             case 'chatHistory'
@@ -1857,6 +1877,8 @@ classdef ollama < handle
               error ("ollama.subsasgn: 'runningModels' is read only.");
             case 'availableModels'
               error ("ollama.subsasgn: 'availableModels' is read only.");
+            case 'capabilities'
+              error ("ollama.subsasgn: 'capabilities' is read only.");
             case 'responseStats'
               error ("ollama.subsasgn: 'responseStats' is read only.");
             case 'chatHistory'
@@ -1908,9 +1930,8 @@ classdef ollama < handle
                   error (strcat ("ollama.subsasgn: cannot assign 'thinking'", ...
                                  " without an active model."));
                 endif
-                ## Query active model for information and assign
-                ## value only if model is capable of thinking
-                if (! checkThinking (this))
+                ## Assign only if the active model is capable of thinking
+                if (! any (strcmp (this.capabilities, 'thinking')))
                   error (strcat ("ollama.subsasgn: currently active", ...
                                  " model does not support 'thinking'"));
                 endif
@@ -1925,9 +1946,8 @@ classdef ollama < handle
                   error (strcat ("ollama.subsasgn: cannot assign", ...
                                  " 'tools' without an active model."));
                 endif
-                ## Query active model for information and assign
-                ## value only if model is capable of thinking
-                if (! checkToolCalling (this))
+                ## Assign only if the active model is capable of tool calling
+                if (! any (strcmp (this.capabilities, 'tools')))
                   error (strcat ("ollama.subsasgn: currently active", ...
                                  " model does not support 'tools'"));
                 endif
@@ -1950,52 +1970,14 @@ classdef ollama < handle
 
   methods (Access = private)
 
-    ## Function for check if the active model has embedding capabilities
-    function out = checkEmbedding (this)
-      [out, err] = this.transport ('modelInfo', this.activeModel, ...
+    ## Capabilities of MODEL as reported by the server
+    function caps = readCapabilities (this, model)
+      [out, err] = this.transport ('modelInfo', model, ...
                                    'serverURL', this.serverURL);
       if (err)
-        error ("ollama: could not get MODEL info for '%s'", this.activeModel);
-      else
-        ## Search the capabilities field for embedding
-        if (ismember ('embedding', jsondecode (out).capabilities))
-          out = true;
-        else
-          out = false;
-        endif
+        error ("ollama: could not get MODEL info for '%s'", model);
       endif
-    endfunction
-
-    ## Function for check if the active model has thinking capabilities
-    function out = checkThinking (this)
-      [out, err] = this.transport ('modelInfo', this.activeModel, ...
-                                   'serverURL', this.serverURL);
-      if (err)
-        error ("ollama: could not get MODEL info for '%s'", this.activeModel);
-      else
-        ## Search the capabilities field for thinking
-        if (ismember ('thinking', jsondecode (out).capabilities))
-          out = true;
-        else
-          out = false;
-        endif
-      endif
-    endfunction
-
-    ## Function for check if a model has tool-calling capabilities
-    function out = checkToolCalling (this)
-      [out, err] = this.transport ('modelInfo', this.activeModel, ...
-                                   'serverURL', this.serverURL);
-      if (err)
-        error ("ollama: could not get MODEL info for '%s'", this.activeModel);
-      else
-        ## Search the capabilities field for tools
-        if (ismember ('tools', jsondecode (out).capabilities))
-          out = true;
-        else
-          out = false;
-        endif
-      endif
+      caps = jsondecode (out).capabilities;
     endfunction
 
     ## Helper function for listing available and running models

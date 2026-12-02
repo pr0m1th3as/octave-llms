@@ -157,6 +157,16 @@
 %!      endswitch
 %!  endswitch
 %!endfunction
+%!function [out, err] = counting_stub (count, varargin)
+%!  ## Counts the requests of each kind in the containers.Map COUNT and
+%!  ## passes them on to ollama_stub
+%!  if (isKey (count, varargin{1}))
+%!    count(varargin{1}) += 1;
+%!  else
+%!    count(varargin{1}) = 1;
+%!  endif
+%!  [out, err] = ollama_stub (varargin{:});
+%!endfunction
 
 ## ollama
 %!test
@@ -517,6 +527,51 @@
 %!error<ollama.clearHistory: invalid IDX input.> clearHistory (A, 'bogus')
 %!error<ollama.clearHistory: invalid IDX input.> clearHistory (A, [1, 1])
 %!error<ollama.clearHistory: invalid IDX input.> clearHistory (A, 2)
+
+## capabilities
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! assert_equal (A.capabilities, {'completion'; 'vision'; 'tools'; 'thinking'});
+%! E = ollama ([], 'qwen3-embedding:latest', 'embed', ...
+%!             '__transport__', @ollama_stub);
+%! assert_equal (E.capabilities, {'tools'; 'embedding'});
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%! assert_equal (A.capabilities, {});
+%!test
+%! count = containers.Map ();
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', ...
+%!             '__transport__', @(varargin) counting_stub (count, varargin{:}));
+%! assert_equal (count('modelInfo'), 1);
+%! A.thinking = false;
+%! A.tools = toolFunction ('add2', 'Add two numbers.', @(a, b) a + b);
+%! A.thinking = true;
+%! assert_equal (count('modelInfo'), 1);
+%! loadModel (A, 'tiny:latest');
+%! assert_equal (count('modelInfo'), 2);
+%! assert_equal (A.capabilities, {'completion'});
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! raised = false;
+%! try
+%!   loadModel (A, 'missing:latest');
+%! catch
+%!   raised = true;
+%! end_try_catch
+%! assert_equal (raised, true);
+%! assert_equal (A.activeModel, 'qwen3.8:27b-q4_K_M');
+%! assert_equal (A.capabilities, {'completion'; 'vision'; 'tools'; 'thinking'});
+%! raised = false;
+%! try
+%!   loadModel (A, 'broken:latest');
+%! catch
+%!   raised = true;
+%! end_try_catch
+%! assert_equal (raised, true);
+%! assert_equal (A.activeModel, '');
+%! assert_equal (A.capabilities, {});
+%!error<ollama.subsasgn: 'capabilities' is read only.> ...
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.capabilities = {'tools'};
 
 ## subsref
 %!test
