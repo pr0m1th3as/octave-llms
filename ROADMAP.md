@@ -102,13 +102,20 @@ is skipped otherwise, guarding the wire protocol against server upgrades.
 
 **One message representation.** `query` and `chat` return the answer as a
 character vector whatever the model: `[txt, thinking, toolCalls] = chat (...)`
-and `[txt, thinking] = query (...)`, the extra outputs empty when absent.
-`chatHistory` is a struct array with one element per message and the fields
-`role`, `content`, `thinking`, `toolCalls`, `images` and `toolName`, as in the
-server's own message schema, so user, assistant, tool and system messages are
-all first-class: several tool calls in one turn, results matched to their
-calls, a conversation trimmed or replayed, a transcript saved with one
-`jsonencode`. This is the ground the agents milestone stands on.
+and `[txt, thinking] = query (...)`, `thinking` empty and `toolCalls` the
+decoded struct array of the model's calls, empty when absent, ready for
+`evalFunction`. `chatHistory` is a read-only struct array with one element per
+message and the fields `role`, `content`, `thinking`, `toolCalls`, `images`
+and `toolName`, the server's message schema in the class's own spelling; the
+system message stays in `systemMessage`, sent first on every request. A tool
+round trip is four messages: user, assistant call, tool result, assistant
+answer. Images are read and Base64-encoded when the call is made, in `query`
+too, so a conversation replays exactly and saves with one `jsonencode`.
+`__ollama__` takes the struct array and assigns its text fields as strings, so
+invalid UTF-8 is still replaced when a request is written. `showHistory` and
+`clearHistory` count turns, a user message and everything up to the next, so
+removing one never separates a tool call from its result. This is the ground
+the agents milestone stands on.
 
 **Capabilities known at load.** `loadModel` fetches the model's description
 once and keeps its capabilities in a read-only `capabilities` property;
