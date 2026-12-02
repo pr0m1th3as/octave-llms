@@ -31,6 +31,15 @@ this program; if not, see <http://www.gnu.org/licenses/>.
 using namespace std;
 using json = nlohmann::json;
 
+// Text that is not valid UTF-8, such as a Latin-1 file read by a tool, cannot
+// be parsed as JSON; its invalid bytes are replaced, as they are in a request
+static string valid_utf8 (const string& text)
+{
+  string quoted = json (text).dump (-1, ' ', false,
+                                    json::error_handler_t::replace);
+  return json::parse (quoted).get<string> ();
+}
+
 DEFUN_DLD (__ollama__, args, nargout,
            "-*- texinfo -*-\n\
  @deftypefn {llms} {[@var{txt}, @var{err}] =} __ollama__ (@var{Name}, @var{Value})\n\
@@ -527,7 +536,8 @@ at once.\n\
         {
           try
           {
-            message["tool_calls"] = json::parse (toolcalls(m).string_value ());
+            string calls = valid_utf8 (toolcalls(m).string_value ());
+            message["tool_calls"] = json::parse (calls);
           }
           catch (const std::exception& err)
           {
@@ -580,7 +590,7 @@ at once.\n\
       {
         error ("__ollama__: 'tools' value must be a character vector.");
       }
-      tools = args(p+1).string_value ();
+      tools = valid_utf8 (args(p+1).string_value ());
       // Parsing happens in the request, which cannot report back, so the
       // tool list is validated here while an error can still be raised.
       if (tools != "NA" && ! json::accept (tools))
@@ -595,7 +605,7 @@ at once.\n\
       {
         error ("__ollama__: 'format' value must be a character vector.");
       }
-      format = args(p+1).string_value ();
+      format = valid_utf8 (args(p+1).string_value ());
       // Parsing happens in the request, which cannot report back, so the
       // schema is validated here while an error can still be raised.
       if (! json::accept (format))
@@ -649,14 +659,31 @@ at once.\n\
   }
   if (query_version)
   {
-    string version = ollama::get_version ();
-    retval(0) = version;
-    retval(1) = false;
+    try
+    {
+      string version = ollama::get_version ();
+      retval(0) = version;
+      retval(1) = false;
+    }
+    catch (const std::exception& err)
+    {
+      string errmsg = err.what ();
+      retval(0) = errmsg;
+      retval(1) = true;
+    }
     return retval;
   }
   if (do_loadModel)
   {
-    bool model_loaded = ollama::load_model (source, is_embeddingModel);
+    bool model_loaded = false;
+    try
+    {
+      model_loaded = ollama::load_model (source, is_embeddingModel);
+    }
+    catch (const std::exception& err)
+    {
+      model_loaded = false;
+    }
     retval(0) = model_loaded;
     retval(1) = ! model_loaded;
     return retval;
@@ -714,18 +741,26 @@ at once.\n\
   }
   if (do_unloadModel)
   {
-    bool model_unloaded = ollama::unload_model (source);
+    bool model_unloaded = false;
+    try
+    {
+      model_unloaded = ollama::unload_model (source);
+    }
+    catch (const std::exception& err)
+    {
+      model_unloaded = false;
+    }
     retval(0) = model_unloaded;
     retval(1) = ! model_unloaded;
     return retval;
   }
   if (do_modelInfo)
   {
-    // Check first that model is available to avoid error
-    vector<string> models = ollama::list_models ();
     bool found_model = false;
     try
     {
+      // Check first that model is available to avoid error
+      vector<string> models = ollama::list_models ();
       for (int m = 0; m < models.size (); m++)
       {
         if (models[m] == modelInfoName)

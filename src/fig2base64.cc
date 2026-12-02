@@ -36,7 +36,7 @@ from the figure specified by graphics handle @var{hfig}. \n\
   // Parse input arguments
   if (args.length () != 1)
   {
-    error ("fig2base64: invalig number of input arguments.");
+    error ("fig2base64: invalid number of input arguments.");
   }
   // Get image from figure and save it into a uint8NDArray
   double h = args(0).xdouble_value ("fig2base64: HFIG is not a handle.");
@@ -50,16 +50,24 @@ from the figure specified by graphics handle @var{hfig}. \n\
   octave_value img = go.get_toolkit ().get_pixels (go);
   uint8NDArray data = img.uint8_array_value ();
 
-  // Map image from uint8NDArray to unsigned char
-  size_t bytes = data.numel ();
-  size_t rows = data.rows ();
-  size_t cols = data.columns ();
-  uint32_t ch = 3;
-  unsigned char* pixels = new unsigned char[bytes];
-  size_t i = 0;
-  for (octave_idx_type r = 0; r < rows; r++)
+  // A toolkit that does not render, such as gnuplot, returns no pixels, and
+  // an empty image would abort Octave inside the PNG encoder
+  dim_vector dv = data.dims ();
+  if (dv.ndims () != 3 || dv(0) < 1 || dv(1) < 1 || dv(2) != 3)
   {
-    for (octave_idx_type c = 0; c < cols; c++)
+    error ("fig2base64: no pixels to read from HFIG; a graphics toolkit "
+           "that renders, such as qt, is required.");
+  }
+
+  // Map image from uint8NDArray to unsigned char
+  size_t rows = dv(0);
+  size_t cols = dv(1);
+  uint32_t ch = 3;
+  vector<unsigned char> pixels (rows * cols * ch);
+  size_t i = 0;
+  for (size_t r = 0; r < rows; r++)
+  {
+    for (size_t c = 0; c < cols; c++)
     {
       pixels[i++] = data(r, c, 0);
       pixels[i++] = data(r, c, 1);
@@ -71,16 +79,14 @@ from the figure specified by graphics handle @var{hfig}. \n\
   vector<unsigned char> buffer;
   // Convert image to png
   fpng::fpng_init();
-  bool ok = fpng::fpng_encode_image_to_memory (pixels, cols, rows, ch, buffer);
+  bool ok = fpng::fpng_encode_image_to_memory (pixels.data (), cols, rows,
+                                               ch, buffer);
   if (! ok)
   {
     error ("fig2base64: unable to convert image to PNG.");
   }
   string png_data = string(buffer.begin (), buffer.end ());
   string base64 = macaron::Base64::Encode (png_data);
-
-  // Clear memory
-  delete [] pixels;
 
   // Return string_base64 encoded image
   octave_value_list retval (nargout);

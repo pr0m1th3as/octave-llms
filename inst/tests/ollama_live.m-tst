@@ -43,6 +43,15 @@
 %! assert_equal ({H.role}, {'user', 'assistant', 'user', 'assistant'});
 %! assert_equal (A.usage.Method, {'chat'; 'chat'});
 %! assert_equal (A.usage.PromptTokens(2) > A.usage.PromptTokens(1), true);
+%!testif ; ! isempty (getenv ('LLMS_TEST_MODEL'))
+%! ## A schema with text that is not valid UTF-8 (Latin-1 here) is sent with
+%! ## the invalid bytes replaced instead of being refused as invalid JSON
+%! A = ollama ([], getenv ('LLMS_TEST_MODEL'), 'query');
+%! setOptions (A, 'seed', 1, 'temperature', 0, 'num_predict', 400);
+%! fmt = struct ('type', 'object', 'properties', ...
+%!               struct ('a', struct ('type', 'string', ...
+%!                                    'description', ['caf', char(233)])));
+%! assert_equal (ischar (query (A, 'Reply.', fmt)), true);
 %!testif ; ! isempty (getenv ('LLMS_TEST_EMBED_MODEL'))
 %! E = ollama ([], getenv ('LLMS_TEST_EMBED_MODEL'), 'embed');
 %! assert_equal (size (embed (E, 'Octave', 8)), [1, 8]);

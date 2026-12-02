@@ -1,0 +1,43 @@
+## Copyright (C) 2026 Andreas Bertsatos <abertsatos@biol.uoa.gr>
+##
+## This file is part of the llms package for GNU Octave.
+##
+## This program is free software; you can redistribute it and/or modify it under
+## the terms of the GNU General Public License as published by the Free Software
+## Foundation; either version 3 of the License, or (at your option) any later
+## version.
+##
+## This program is distributed in the hope that it will be useful, but WITHOUT
+## ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+## FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+## details.
+##
+## You should have received a copy of the GNU General Public License along with
+## this program; if not, see <http://www.gnu.org/licenses/>.
+
+%!error <fig2base64: invalid number of input arguments.> fig2base64 ()
+%!error <fig2base64: invalid number of input arguments.> fig2base64 (1, 2)
+%!error <fig2base64: HFIG is not a handle.> fig2base64 ('a')
+%!error <fig2base64: HFIG is not a figure.> fig2base64 (0)
+%!test
+%! ## A toolkit that renders returns a PNG; one that does not, such as
+%! ## gnuplot, is refused instead of aborting Octave
+%! hf = figure ('visible', 'off');
+%! unwind_protect
+%!   plot (1:10);
+%!   if (strcmp (get (hf, '__graphics_toolkit__'), 'qt'))
+%!     png = matlab.net.base64decode (fig2base64 (hf));
+%!     assert_equal (png(2:4), uint8 ('PNG'));
+%!   else
+%!     try
+%!       fig2base64 (hf);
+%!       error ('fig2base64 returned without pixels');
+%!     catch err
+%!       assert_equal (err.message, ['fig2base64: no pixels to read from', ...
+%!                                   ' HFIG; a graphics toolkit that', ...
+%!                                   ' renders, such as qt, is required.']);
+%!     end_try_catch
+%!   endif
+%! unwind_protect_cleanup
+%!   close (hf);
+%! end_unwind_protect

@@ -585,19 +585,23 @@ class Ollama
         request["model"] = model;
         std::string request_string = request.dump(-1, ' ', false, json::error_handler_t::replace);
         if (ollama::log_requests) std::cout << request_string << std::endl;
+        // A server that drops the connection or a load that outlasts the read
+        // timeout returns no result, and a reply need not be valid JSON
         if (load_embeddingModel)
         {
             auto res = this->cli->Post("/api/embed", request_string, "application/json");
-            json response = json::parse(res->body);
+            if (!res) return false;
             if (ollama::log_replies) std::cout << "Reply from '/api/embed' was " << res->body << std::endl;
-            if (response.contains ("embeddings")) {return true;}
+            json response = json::parse(res->body, nullptr, false);
+            if (response.is_object() && response.contains ("embeddings")) {return true;}
         }
         else
         {
             auto res = this->cli->Post("/api/generate", request_string, "application/json");
-            json response = json::parse(res->body);
+            if (!res) return false;
             if (ollama::log_replies) std::cout << "Reply from '/api/generate' was " << res->body << std::endl;
-            if (response.contains ("done")) {return response["done"];}
+            json response = json::parse(res->body, nullptr, false);
+            if (response.is_object() && response.contains ("done") && response["done"].is_boolean()) {return response["done"];}
         }
         return false;
     }
@@ -609,8 +613,9 @@ class Ollama
         request["keep_alive"] = 0;
         std::string request_string = request.dump(-1, ' ', false, json::error_handler_t::replace);
         auto res = this->cli->Post("/api/generate", request_string, "application/json");
-		json response = json::parse(res->body);
-		if (response.contains ("done")) {return response["done"];}
+        if (!res) return false;
+        json response = json::parse(res->body, nullptr, false);
+        if (response.is_object() && response.contains ("done") && response["done"].is_boolean()) {return response["done"];}
         return false;
     }
 
@@ -820,7 +825,7 @@ class Ollama
         }
         else
         {
-            throw ollama::exception("Error retrieving version: "+res->status);
+            throw ollama::exception("Error retrieving version: "+httplib::to_string( res.error() ));
         }
 
         return version;
