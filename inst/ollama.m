@@ -233,6 +233,12 @@ classdef ollama < handle
     muteThinking = false;
   endproperties
 
+  properties (Hidden, Access = private)
+    ## Function answering every server request: '__ollama__', or a stand-in
+    ## given to the constructor by the self-tests
+    transport = @__ollama__;
+  endproperties
+
   methods (GetAccess = public)
 
     ## -*- texinfo -*-
@@ -274,7 +280,16 @@ classdef ollama < handle
     ##
     ## @seealso{fig2base64}
     ## @end deftypefn
-    function this = ollama (serverURL = [], model = '', mode = 'query')
+    function this = ollama (serverURL = [], model = '', mode = 'query', ...
+                            varargin)
+      ## Hidden option for the self-tests: a function standing in for the server
+      if (! isempty (varargin))
+        if (! (numel (varargin) == 2 && strcmp (varargin{1}, '__transport__')
+               && is_function_handle (varargin{2})))
+          error ("ollama: function called with too many inputs");
+        endif
+        this.transport = varargin{2};
+      endif
       ## Parse inputs
       if (! any (strcmpi (mode, {'query', 'chat', 'embed'})))
         error ("ollama: unsupported mode option '%s'.", mode);
@@ -288,7 +303,8 @@ classdef ollama < handle
         error ("ollama: invalid serverURL input.");
       endif
       ## Get list of available models
-      [out, err] = __ollama__ ('listModels', 'cellstr', 'serverURL', serverURL);
+      [out, err] = this.transport ('listModels', 'cellstr', ...
+                                   'serverURL', serverURL);
       if (err)
         this = [];
         error ("ollama: server is inaccessible at %s.", serverURL);
@@ -300,16 +316,16 @@ classdef ollama < handle
       if (! isempty (model) && ischar (model) && isvector (model))
         this.activeModel = model;
         if (checkEmbedding (this))
-          [out, err] = __ollama__ ('loadModel', model, ...
-                                   'embeddingModel', true, ...
-                                   'serverURL', this.serverURL);
+          [out, err] = this.transport ('loadModel', model, ...
+                                       'embeddingModel', true, ...
+                                       'serverURL', this.serverURL);
           this.mode = 'embed';
         else
           if (strcmp (this.mode, 'embed'))
             error ("ollama: '%s' is not an embedding model.", model);
           endif
-          [out, err] = __ollama__ ('loadModel', model, ...
-                                   'serverURL', this.serverURL);
+          [out, err] = this.transport ('loadModel', model, ...
+                                       'serverURL', this.serverURL);
         endif
         if (err)
           this.activeModel = '';
@@ -463,13 +479,15 @@ classdef ollama < handle
       if (! ischar (newmodel) || isempty (newmodel))
         error ("ollama.copyModel: NEWMODEL must be a character vector.");
       endif
-      [out, err] = __ollama__ ('copyModel', {model, newmodel}, ...
-                               'serverURL', this.serverURL);
+      [out, err] = this.transport ('copyModel', {model, newmodel}, ...
+                                   'serverURL', this.serverURL);
       if (err)
         error ("ollama.loadModel: MODEL could not be copied.");
       else
-        [this.availableModels, err] = __ollama__ ('listModels', 'cellstr', ...
-                                                  'serverURL', this.serverURL);
+        [this.availableModels, err] = this.transport ('listModels', ...
+                                                      'cellstr', ...
+                                                      'serverURL', ...
+                                                      this.serverURL);
       endif
     endfunction
 
@@ -501,12 +519,15 @@ classdef ollama < handle
         error (strcat ("ollama.deleteModel: MODEL must be a character", ...
                        " vector or an index to 'availableModels'."));
       endif
-      [out, err] = __ollama__ ('deleteModel', model, 'serverURL', this.serverURL);
+      [out, err] = this.transport ('deleteModel', model, ...
+                                   'serverURL', this.serverURL);
       if (err)
         error ("ollama.loadModel: MODEL could not be deleted.");
       else
-        [this.availableModels, err] = __ollama__ ('listModels', 'cellstr', ...
-                                                  'serverURL', this.serverURL);
+        [this.availableModels, err] = this.transport ('listModels', ...
+                                                      'cellstr', ...
+                                                      'serverURL', ...
+                                                      this.serverURL);
       endif
       if (strcmp (model, this.activeModel))
         this.activeModel = '';
@@ -557,13 +578,13 @@ classdef ollama < handle
       endif
       this.activeModel = model;
       if (checkEmbedding (this))
-        [out, err] = __ollama__ ('loadModel', model, ...
-                                 'embeddingModel', true, ...
-                                 'serverURL', this.serverURL);
+        [out, err] = this.transport ('loadModel', model, ...
+                                     'embeddingModel', true, ...
+                                     'serverURL', this.serverURL);
         this.mode = 'embed';
       else
-        [out, err] = __ollama__ ('loadModel', model, ...
-                                 'serverURL', this.serverURL);
+        [out, err] = this.transport ('loadModel', model, ...
+                                     'serverURL', this.serverURL);
       endif
       if (err)
         this.activeModel = '';
@@ -614,7 +635,8 @@ classdef ollama < handle
         error (strcat ("ollama.unloadModel: MODEL must be a character", ...
                        " vector or an index to 'availableModels'."));
       endif
-      [out, err] = __ollama__ ('unloadModel', model, 'serverURL', this.serverURL);
+      [out, err] = this.transport ('unloadModel', model, ...
+                                   'serverURL', this.serverURL);
       if (err)
         error ("ollama.unloadModel: MODEL not found.");
       elseif (strcmp (this.activeModel, model))
@@ -640,7 +662,8 @@ classdef ollama < handle
       if (! ischar (model))
         error ("ollama.pullModel: MODEL must be a character vector.");
       endif
-      [out, err] = __ollama__ ('pullModel', model, 'serverURL', this.serverURL);
+      [out, err] = this.transport ('pullModel', model, ...
+                                   'serverURL', this.serverURL);
       if (err)
         msg = strcat ("If you get a time out error, try to increase the", ...
                       " 'readTimeout' and 'writeTimeout' parameters\n", ...
@@ -648,8 +671,10 @@ classdef ollama < handle
                       " the requested model.");
         error ("ollama.pullModel: %s\n   %s", out, msg);
       else
-        [this.availableModels, err] = __ollama__ ('listModels', 'cellstr', ...
-                                                  'serverURL', this.serverURL);
+        [this.availableModels, err] = this.transport ('listModels', ...
+                                                      'cellstr', ...
+                                                      'serverURL', ...
+                                                      this.serverURL);
       endif
     endfunction
 
@@ -1124,13 +1149,13 @@ classdef ollama < handle
         think = this.thinking;
       endif
       ## Run inference
-      [out, err] = __ollama__ ('model', this.activeModel, ...
-                               'serverURL', this.serverURL, ...
-                               'readTimeout', this.readTimeout, ...
-                               'writeTimeout', this.writeTimeout, ...
-                               'options', this.options, ...
-                               'systemMessage', this.systemMessage, ...
-                               'think', think, args{:});
+      [out, err] = this.transport ('model', this.activeModel, ...
+                                   'serverURL', this.serverURL, ...
+                                   'readTimeout', this.readTimeout, ...
+                                   'writeTimeout', this.writeTimeout, ...
+                                   'options', this.options, ...
+                                   'systemMessage', this.systemMessage, ...
+                                   'think', think, args{:});
       if (err)
         error ("ollama.query: %s", out);
       endif
@@ -1352,14 +1377,14 @@ classdef ollama < handle
         tools = jsonencode (encodeRegistry(this.tools));
       endif
       ## Run inference
-      [out, err] = __ollama__ ('model', this.activeModel, ...
-                               'serverURL', this.serverURL, ...
-                               'readTimeout', this.readTimeout, ...
-                               'writeTimeout', this.writeTimeout, ...
-                               'options', this.options, ...
-                               'message', message, ...
-                               'systemMessage', this.systemMessage, ...
-                               'think', think, 'tools', tools, fmtargs{:});
+      [out, err] = this.transport ('model', this.activeModel, ...
+                                   'serverURL', this.serverURL, ...
+                                   'readTimeout', this.readTimeout, ...
+                                   'writeTimeout', this.writeTimeout, ...
+                                   'options', this.options, ...
+                                   'message', message, ...
+                                   'systemMessage', this.systemMessage, ...
+                                   'think', think, 'tools', tools, fmtargs{:});
       if (err)
         error ("ollama.chat: %s", out);
       endif
@@ -1467,12 +1492,12 @@ classdef ollama < handle
         error ("ollama.embed: DIMS must be a nonnegative integer scalar value.");
       endif
       ## Run inference
-      [out, err] = __ollama__ ('model', this.activeModel, ...
-                               'serverURL', this.serverURL, ...
-                               'readTimeout', this.readTimeout, ...
-                               'writeTimeout', this.writeTimeout, ...
-                               'options', this.options, ...
-                               'input', input, 'dimensions', int16 (dims));
+      [out, err] = this.transport ('model', this.activeModel, ...
+                                   'serverURL', this.serverURL, ...
+                                   'readTimeout', this.readTimeout, ...
+                                   'writeTimeout', this.writeTimeout, ...
+                                   'options', this.options, ...
+                                   'input', input, 'dimensions', int16 (dims));
       if (err)
         error ("ollama.embed: %s", out);
       endif
@@ -1777,8 +1802,8 @@ classdef ollama < handle
             case 'serverURL'
               out = this.serverURL;
             case 'runningModels'
-              [out, err] = __ollama__ ('listRunningModels', 'cellstr', ...
-                                       'serverURL', this.serverURL);
+              [out, err] = this.transport ('listRunningModels', 'cellstr', ...
+                                           'serverURL', this.serverURL);
             case 'availableModels'
               out = this.availableModels;
             case 'responseStats'
@@ -1932,8 +1957,8 @@ classdef ollama < handle
 
     ## Function for check if the active model has embedding capabilities
     function out = checkEmbedding (this)
-      [out, err] = __ollama__ ('modelInfo', this.activeModel, ...
-                               'serverURL', this.serverURL);
+      [out, err] = this.transport ('modelInfo', this.activeModel, ...
+                                   'serverURL', this.serverURL);
       if (err)
         error ("ollama: could not get MODEL info for '%s'", this.activeModel);
       else
@@ -1948,8 +1973,8 @@ classdef ollama < handle
 
     ## Function for check if the active model has thinking capabilities
     function out = checkThinking (this)
-      [out, err] = __ollama__ ('modelInfo', this.activeModel, ...
-                               'serverURL', this.serverURL);
+      [out, err] = this.transport ('modelInfo', this.activeModel, ...
+                                   'serverURL', this.serverURL);
       if (err)
         error ("ollama: could not get MODEL info for '%s'", this.activeModel);
       else
@@ -1964,8 +1989,8 @@ classdef ollama < handle
 
     ## Function for check if a model has tool-calling capabilities
     function out = checkToolCalling (this)
-      [out, err] = __ollama__ ('modelInfo', this.activeModel, ...
-                               'serverURL', this.serverURL);
+      [out, err] = this.transport ('modelInfo', this.activeModel, ...
+                                   'serverURL', this.serverURL);
       if (err)
         error ("ollama: could not get MODEL info for '%s'", this.activeModel);
       else
@@ -1990,7 +2015,8 @@ classdef ollama < handle
       else
         return_table = false;
       endif
-      [list, err] = __ollama__ (operation, mode, 'serverURL', this.serverURL);
+      [list, err] = this.transport (operation, mode, ...
+                                    'serverURL', this.serverURL);
       if (err)
         this = [];
         err = sprintf ("ollama.%s: server is inaccessible at %s.", ...
