@@ -427,7 +427,7 @@ classdef ollama < handle
     ## equivalent to accessing the @qcode{availableModels} property with the
     ## syntax @code{@var{list} = @var{llm}.availableModels}.
     ##
-    ## @code{@var{list} = listModels (@var{lllm}, @var{outtype})} also specifies
+    ## @code{@var{list} = listModels (@var{llm}, @var{outtype})} also specifies
     ## the data type of the output argument @var{list}.  @var{outtype} must be a
     ## character vector with any of the following options:
     ##
@@ -439,9 +439,10 @@ classdef ollama < handle
     ## the json string response returned from the ollama server.  Use this
     ## option if you want to access all the details about the models available
     ## in the ollama server.
-    ## @item @qcode{'table'} returns @var{list} as a table with the most
-    ## important information about the available models in specific table
-    ## variables.
+    ## @item @qcode{'table'} returns @var{list} as a table with a row for each
+    ## available model, named after it, and the variables @qcode{family},
+    ## @qcode{format}, @qcode{parameter} (the parameter count),
+    ## @qcode{quantization} and @qcode{size} (in bytes).
     ## @end itemize
     ##
     ## @code{listModels (@dots{})} will display the output requested according
@@ -478,7 +479,7 @@ classdef ollama < handle
     ## with.  This is equivalent to accessing the @qcode{runningModels} property
     ## with the syntax @code{@var{list} = @var{llm}.runningModels}.
     ##
-    ## @code{@var{list} = listRunningModels (@var{lllm}, @var{outtype})} also
+    ## @code{@var{list} = listRunningModels (@var{llm}, @var{outtype})} also
     ## specifies the data type of the output argument @var{list}.  @var{outtype}
     ## must be a character vector with any of the following options:
     ##
@@ -488,14 +489,15 @@ classdef ollama < handle
     ## running on the ollama server for better memory management.
     ## @item @qcode{'json'} returns @var{list} as a character vector containing
     ## the json string response returned from the ollama server.  Use this
-    ## option if you want to access all the details about currnently running
+    ## option if you want to access all the details about currently running
     ## models.
-    ## @item @qcode{'table'} returns @var{list} as a table with the most
-    ## important information about the currently running models in specific
-    ## table variables.
+    ## @item @qcode{'table'} returns @var{list} as a table with a row for each
+    ## running model, named after it, and the variables @qcode{family},
+    ## @qcode{format}, @qcode{parameter} (the parameter count),
+    ## @qcode{quantization} and @qcode{size} (in bytes).
     ## @end itemize
     ##
-    ## @code{listModels (@dots{})} will display the output requested according
+    ## @code{listRunningModels (@dots{})} will display the output requested according
     ## to the previous syntaxes to the standard output instead of returning it
     ## to an output argument.  This syntax is not valid for the @qcode{'json'}
     ## option, which requires an output argument.
@@ -2105,73 +2107,56 @@ classdef ollama < handle
 
     ## Helper function for listing available and running models
     function [list, err] = do_list_models (this, mode, operation)
-      if (! any (strcmp (mode, {'cellstr', 'json', 'table'})))
-        err = sprintf ("ollama.%s: MODE can be either 'cellstr' or 'json'.", ...
+      list = {};
+      err = '';
+      if (! (ischar (mode) && isrow (mode)))
+        err = sprintf ("ollama.%s: OUTTYPE must be a character vector.", ...
                        operation);
+        return;
+      elseif (! any (strcmp (mode, {'cellstr', 'json', 'table'})))
+        err = sprintf ("ollama.%s: unsupported OUTTYPE '%s'.", operation, mode);
+        return;
       endif
-      if (strcmp (mode, 'table'))
+      return_table = strcmp (mode, 'table');
+      if (return_table)
         mode = 'json';
-        return_table = true;
-      else
-        return_table = false;
       endif
-      [list, err] = this.transport (operation, mode, ...
-                                    'serverURL', this.serverURL);
-      if (err)
-        this = [];
+      [list, failed] = this.transport (operation, mode, ...
+                                       'serverURL', this.serverURL);
+      if (failed)
+        list = {};
         err = sprintf ("ollama.%s: server is inaccessible at %s.", ...
-                       operation, serverURL);
+                       operation, this.serverURL);
+        return;
+      endif
+      if (strcmp (mode, 'cellstr'))
+        names = list;
       else
-        if (strcmp (mode, 'cellstr'))
-          if (strcmp (operation, 'listModels'))
-            this.availableModels = list;
-          else    # listRunningModels
-            this.runningModels = list;
-          endif
-        else
-          list = jsondecode (list);
-          if (strcmp (operation, 'listModels'))
-            if (isempty (list.models))
-              this.availableModels = {''};
-            else
-              this.availableModels = {list.models.model}';
-            endif
-          else    # listRunningModels
-            if (isempty (list.models))
-              this.runningModels = {''};
-            else
-              this.runningModels = {list.models.model}';
-            endif
-          endif
+        ## The server adds fields to its model records from one version to
+        ## the next, so only the fields shown are read, model by model.
+        models = jsondecode (list).models;
+        if (isempty (models))
+          models = cell (0, 1);
+        elseif (isstruct (models))
+          models = num2cell (models);
         endif
-        ## Create table if requested
+        models = models(:);
+        names = cellfun (@(m) m.model, models, 'UniformOutput', false);
         if (return_table)
-          if (isempty (list.models))
-            list = table ('Size', [0, 5], 'VariableTypes', {'cellstr', ...
-                          'cellstr', 'cellstr', 'cellstr', 'double'}, ...
-                          'VariableNames', {'family', 'format', 'parameter', ...
-                          'quantization', 'size'});
-            if (strcmp (operation, 'listModels'))
-              this.availableModels = {''};
-            else    # listRunningModels
-              this.runningModels = {''};
-            endif
-          else
-            T = struct2table (list.models);
-            T = removevars (T, {'digest', 'name'});
-            list = struct2table (T.details, 'AsArray', true);
-            list = removevars (list, {'families', 'parent_model'});
-            list = renamevars (list, 'quantization_level', 'quantization');
-            list = renamevars (list, 'parameter_size', 'parameter');
-            list = addvars (list, T.size, 'NewVariableNames', 'size');
-            list.Properties.RowNames = T.model;
-            if (strcmp (operation, 'listModels'))
-              this.availableModels = T.model;
-            else    # listRunningModels
-              this.runningModels = T.model;
-            endif
-          endif
+          details = @(f) cellfun (@(m) m.details.(f), models, ...
+                                  'UniformOutput', false);
+          list = table (details ('family'), details ('format'), ...
+                        details ('parameter_size'), ...
+                        details ('quantization_level'), ...
+                        cellfun (@(m) m.size, models), 'VariableNames', ...
+                        {'family', 'format', 'parameter', 'quantization', ...
+                         'size'}, 'RowNames', names);
         endif
+      endif
+      if (strcmp (operation, 'listModels'))
+        this.availableModels = names;
+      else    # listRunningModels
+        this.runningModels = names;
       endif
     endfunction
   endmethods
