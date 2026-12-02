@@ -518,6 +518,31 @@
 %!error<ollama.clearHistory: invalid IDX input.> clearHistory (A, [1, 1])
 %!error<ollama.clearHistory: invalid IDX input.> clearHistory (A, 2)
 
+## subsref
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.thinking = false;
+%! g = 'Name the capital of Greece in one word.';
+%! [~] = chat (A, g);
+%! [~] = chat (A, 'And of Italy?');
+%! assert_equal ({A.chatHistory.role}, ...
+%!               {'user', 'assistant', 'user', 'assistant'});
+%! assert_equal ([A.chatHistory.content], [g, 'Athens', 'And of Italy?Rome']);
+%! assert_equal ({A.chatHistory(2:3).content}, {'Athens', 'And of Italy?'});
+%! assert_equal (A.chatHistory(2).content, 'Athens');
+%! models = {'qwen3.8:27b-q4_K_M'; 'gpt-oss:20b'; 'qwen3-embedding:latest'};
+%! assert_equal ({A.availableModels{:}}, models');
+%! assert_equal ({A.availableModels{2:3}}, models(2:3)');
+%! assert_equal (A.availableModels{2}, 'gpt-oss:20b');
+%! txt = evalc ('A.availableModels{:}');
+%! assert_equal (txt, sprintf ("ans = %s\n", models{:}));
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'query', ...
+%!             '__transport__', @ollama_stub);
+%! [txt, thinking] = A('Name the capital of France in one word.');
+%! assert_equal (txt, 'Paris');
+%! assert_equal (numel (thinking), 73);
+
 ## thinking and tools
 %!test
 %! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
