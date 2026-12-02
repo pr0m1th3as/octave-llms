@@ -135,8 +135,14 @@
 %!                                    struct ('role', 'assistant', ...
 %!                                            'content', txt)));
 %!        case 'Report the images.'
-%!          txt = strjoin (arg ('imageBase64'), ',');
-%!          out = jsonencode (struct ('response', txt));
+%!          if (any (strcmp (names, 'prompt')))
+%!            txt = strjoin (arg ('imageBase64'), ',');
+%!          else
+%!            txt = strjoin (msg(end).images, ',');
+%!          endif
+%!          out = jsonencode (struct ('response', txt, 'message', ...
+%!                                    struct ('role', 'assistant', ...
+%!                                            'content', txt)));
 %!        case 'Fail.'
 %!          out = 'model failed';
 %!          err = true;
@@ -314,12 +320,84 @@
 %! A.thinking = false;
 %! txt = evalc ("chat (A, 'Name the capital of Greece in one word.')");
 %! assert_equal (txt, sprintf ("Response:\n\nAthens\n"));
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.thinking = false;
+%! g = 'Name the capital of Greece in one word.';
+%! [txt, thinking, toolCalls] = chat (A, g);
+%! assert_equal (txt, 'Athens');
+%! assert_equal (thinking, '');
+%! assert_equal (toolCalls, []);
+%! A.thinking = true;
+%! [txt, thinking] = chat (A, 'And of Italy?');
+%! thought = ['The user is asking for the capital of Italy, following the ', ...
+%!            'same format as the previous question (one word). The ', ...
+%!            'capital of Italy is Rome.'];
+%! assert_equal (txt, 'Rome');
+%! assert_equal (thinking, thought);
+%! H = A.chatHistory;
+%! assert_equal (size (H), [4, 1]);
+%! assert_equal ({H.role}, {'user', 'assistant', 'user', 'assistant'});
+%! assert_equal ({H.content}, {g, 'Athens', 'And of Italy?', 'Rome'});
+%! assert_equal ({H.thinking}, {'', '', '', thought});
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.thinking = false;
+%! t = toolFunction ('add2', 'Add two numbers.', @(a, b) a + b);
+%! t = addParameters (t, 'a', 'number', 'first number');
+%! t = addParameters (t, 'b', 'number', 'second number');
+%! R = toolRegistry (t);
+%! A.tools = R;
+%! [txt, ~, calls] = chat (A, 'Use the add2 tool to add 2 and 3.');
+%! assert_equal (txt, '');
+%! assert_equal (calls.function.name, 'add2');
+%! assert_equal (calls.function.arguments, struct ('a', 2, 'b', 3));
+%! out = evalFunction (R, calls);
+%! assert_equal (out, {'5', 'add2'});
+%! assert_equal (chat (A, out), '2 + 3 = **5**');
+%! H = A.chatHistory;
+%! assert_equal ({H.role}, {'user', 'assistant', 'tool', 'assistant'});
+%! assert_equal (H(2).toolCalls, calls);
+%! assert_equal (H(3).content, '5');
+%! assert_equal (H(3).toolName, 'add2');
+%! clearHistory (A, 'last');
+%! assert_equal (isempty (A.chatHistory), true);
+%!test
+%! f = [tempname(), '.png'];
+%! fid = fopen (f, 'w');
+%! fwrite (fid, uint8 ([1, 2, 3, 255]));
+%! fclose (fid);
+%! unwind_protect
+%!   A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', ...
+%!               '__transport__', @ollama_stub);
+%!   assert_equal (chat (A, 'Report the images.', {f, 'QUJD'}), ...
+%!                 'AQID/w==,QUJD');
+%!   assert_equal (A.chatHistory(1).images, {'AQID/w==', 'QUJD'});
+%! unwind_protect_cleanup
+%!   delete (f);
+%! end_unwind_protect
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! assert_equal (isempty (A.chatHistory), true);
+%! assert_equal (fieldnames (A.chatHistory), ...
+%!               {'role'; 'content'; 'thinking'; 'toolCalls'; 'images'; ...
+%!                'toolName'});
 %!shared A
 %! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
 %! A.thinking = false;
 %!error<ollama.chat: too few input arguments.> txt = chat (A)
 %!error<ollama.chat: PROMPT must be a character vector.> chat (A, 5)
 %!error<ollama.chat: model failed> chat (A, 'Fail.')
+%!error<ollama.chat: IMAGE must be either a character vector or a cell array of character vectors.> ...
+%! [~] = chat (A, 'Fail.', {})
+%!error<ollama.chat: cannot read image file 'ollama-missing.png'.> ...
+%! chat (A, 'Fail.', 'ollama-missing.png')
+%!error<ollama.chat: first input argument must be either a character vector or a two-column cell array of character vectors.> ...
+%! A.tools = toolFunction ('add2', 'Add two numbers.', @(a, b) a + b);
+%! [~] = chat (A, 5)
+%!error<ollama.chat: IMAGE cannot be given with tool outputs.> ...
+%! A.tools = toolFunction ('add2', 'Add two numbers.', @(a, b) a + b);
+%! [~] = chat (A, {'5', 'add2'}, 'QUJD')
 %!error<ollama.chat: no model has been loaded yet.> ...
 %! chat (ollama ([], '', 'chat', '__transport__', @ollama_stub), 'Fail.')
 
@@ -332,6 +410,7 @@
 %! assert_equal (embed (E, {'Octave', 'MATLAB'}, 4), ...
 %!               [0.49061587, -0.76204085, 0.34670725, -0.24162741; ...
 %!                0.7983767, -0.02404213, -0.3696499, -0.47473744]);
+%! assert_equal (E('Octave', 4), embed (E, 'Octave', 4));
 %!shared E
 %! E = ollama ([], 'qwen3-embedding:latest', 'embed', ...
 %!             '__transport__', @ollama_stub);
@@ -347,6 +426,73 @@
 %! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'query', ...
 %!             '__transport__', @ollama_stub);
 %! embed (A, 'Octave');
+
+## showHistory
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! assert_equal (evalc ('showHistory (A)'), ...
+%!               sprintf ("No chat history to show. Start a chat first.\n"));
+%! A.thinking = false;
+%! [~] = chat (A, 'Name the capital of Greece in one word.');
+%! A.thinking = true;
+%! A.muteThinking = true;
+%! [~] = chat (A, 'And of Italy?');
+%! first = ["User prompt:\nName the capital of Greece in one word.\n", ...
+%!          "Model response:\nAthens\n"];
+%! second = "User prompt:\nAnd of Italy?\nModel response:\nRome\n";
+%! assert_equal (evalc ('showHistory (A)'), [first, second]);
+%! assert_equal (evalc ("showHistory (A, 'all')"), [first, second]);
+%! assert_equal (evalc ("showHistory (A, 'first')"), first);
+%! assert_equal (evalc ("showHistory (A, 'last')"), second);
+%! assert_equal (evalc ('showHistory (A, [2, 1])'), [second, first]);
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! [~] = chat (A, 'Report the images.', {'QUJD', 'REVG'});
+%! assert_equal (evalc ('showHistory (A)'), ...
+%!               sprintf (["User prompt:\nReport the images.\n\n User ", ...
+%!                         "supplied 2 images.\nModel response:\n", ...
+%!                         "QUJD,REVG\n"]));
+%!shared A
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! [~] = chat (A, 'Name the capital of Greece in one word.');
+%!error<ollama.showHistory: invalid IDX input.> showHistory (A, 'bogus')
+%!error<ollama.showHistory: invalid IDX input.> showHistory (A, 0)
+%!error<ollama.showHistory: invalid IDX input.> showHistory (A, 2)
+%!error<ollama.showHistory: invalid IDX input.> showHistory (A, 1.5)
+
+## clearHistory
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.thinking = false;
+%! g = 'Name the capital of Greece in one word.';
+%! [~] = chat (A, g);
+%! [~] = chat (A, 'And of Italy?');
+%! [~] = chat (A, g);
+%! clearHistory (A, 2);
+%! H = A.chatHistory;
+%! assert_equal ({H.content}, {g, 'Athens', g, 'Athens'});
+%! clearHistory (A, 'last');
+%! H = A.chatHistory;
+%! assert_equal ({H.content}, {g, 'Athens'});
+%! [~] = chat (A, 'And of Italy?');
+%! clearHistory (A, 'first');
+%! H = A.chatHistory;
+%! assert_equal ({H.content}, {'And of Italy?', 'Rome'});
+%! clearHistory (A, 'all');
+%! assert_equal (isempty (A.chatHistory), true);
+%! [~] = chat (A, g);
+%! [~] = chat (A, 'And of Italy?');
+%! clearHistory (A, [1, 2]);
+%! assert_equal (isempty (A.chatHistory), true);
+%! [~] = chat (A, g);
+%! clearHistory (A);
+%! assert_equal (isempty (A.chatHistory), true);
+%!shared A
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! [~] = chat (A, 'Name the capital of Greece in one word.');
+%!error<ollama.clearHistory: invalid IDX input.> clearHistory (A, 'bogus')
+%!error<ollama.clearHistory: invalid IDX input.> clearHistory (A, [1, 1])
+%!error<ollama.clearHistory: invalid IDX input.> clearHistory (A, 2)
 
 ## thinking and tools
 %!test
