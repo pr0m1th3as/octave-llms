@@ -20,7 +20,8 @@
 %!function [out, err] = ollama_stub (varargin)
 %!  ## Stands in for __ollama__.  Replies were recorded from Ollama 0.33.2,
 %!  ## without the token 'context' of query replies; the models 'tiny',
-%!  ## 'broken' and 'missing', the servers at port 1 (down) and port 2
+%!  ## 'broken', 'broken-embedding', 'legacy' and 'missing', the replies to
+%!  ## model management, the servers at port 1 (down) and port 2
 %!  ## (running no model), and the replies to
 %!  ## 'Report the request.', 'Report the images.', 'Call two tools.' and
 %!  ## 'Fail.' are invented to reach other branches.
@@ -93,11 +94,29 @@
 %!          out = '{"capabilities":["tools","embedding"]}';
 %!        case {'tiny:latest', 'broken:latest'}
 %!          out = '{"capabilities":["completion"]}';
+%!        case 'broken-embedding:latest'
+%!          out = '{"capabilities":["embedding"]}';
+%!        case 'legacy:latest'
+%!          out = '{"modelfile":"FROM legacy"}';
 %!        otherwise
 %!          err = true;
 %!      endswitch
-%!    case 'loadModel'
-%!      err = strcmp (varargin{2}, 'broken:latest');
+%!    case {'loadModel', 'unloadModel', 'pullModel'}
+%!      ## These wait on the server, so they must carry the timeouts
+%!      timed = all (ismember ({'readTimeout', 'writeTimeout'}, names));
+%!      out = true;
+%!      failing = {'broken:latest', 'broken-embedding:latest', ...
+%!                 'missing:latest'};
+%!      err = ! timed || any (strcmp (varargin{2}, failing));
+%!      if (err && strcmp (varargin{1}, 'pullModel'))
+%!        out = 'pull model manifest: file does not exist';
+%!      endif
+%!    case 'copyModel'
+%!      out = true;
+%!      err = strcmp (varargin{2}{1}, 'missing:latest');
+%!    case 'deleteModel'
+%!      out = true;
+%!      err = strcmp (varargin{2}, 'missing:latest');
 %!    case 'model'
 %!      if (any (strcmp (names, 'prompt')))
 %!        key = arg ('prompt');
@@ -301,6 +320,182 @@
 %!error<ollama.loadModel: MODEL could not be loaded.> loadModel (A, 'broken:latest')
 %!error<ollama: could not get MODEL info for 'missing:latest'> ...
 %! loadModel (A, 'missing:latest')
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.tools = toolFunction ('f', 'A tool.', @sin);
+%! loadModel (A, 'tiny:latest');
+%! assert_equal (A.tools, []);
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! loadModel (A, 'qwen3-embedding:latest');
+%! assert_equal (A.mode, 'embed');
+%! assert_equal (A.thinking, []);
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! [~] = chat (A, 'Report the request.');
+%! try
+%!   loadModel (A, 'broken-embedding:latest');
+%! end_try_catch
+%! assert_equal (A.mode, 'chat');
+%! assert_equal (A.activeModel, '');
+%! assert_equal (A.capabilities, {});
+%! assert_equal (numel (A.chatHistory), 2);
+%!error<ollama: the server does not report the capabilities of 'legacy:latest'; a newer Ollama is required.> ...
+%! loadModel (ollama ([], '', 'query', '__transport__', @ollama_stub), ...
+%!            'legacy:latest')
+
+## unloadModel
+%!test
+%! A = ollama ([], 'qwen3-embedding:latest', 'embed', ...
+%!             '__transport__', @ollama_stub);
+%! unloadModel (A, 'qwen3-embedding:latest');
+%! assert_equal (A.activeModel, '');
+%! assert_equal (A.capabilities, {});
+%! assert_equal (A.mode, 'query');
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.tools = toolFunction ('f', 'A tool.', @sin);
+%! unloadModel (A, 1);
+%! assert_equal (A.activeModel, '');
+%! assert_equal (A.thinking, []);
+%! assert_equal (A.tools, []);
+%! assert_equal (A.mode, 'chat');
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! unloadModel (A, 'gpt-oss:20b');
+%! assert_equal (A.activeModel, 'qwen3.8:27b-q4_K_M');
+%!shared A
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%!error<ollama.unloadModel: MODEL could not be unloaded.> ...
+%! unloadModel (A, 'missing:latest')
+%!error<ollama.unloadModel: index must be an integer value.> unloadModel (A, 1.5)
+%!error<ollama.unloadModel: index to 'availableModels' property is out of range.> ...
+%! unloadModel (A, 4)
+%!error<ollama.unloadModel: MODEL must be a character vector or an index to 'availableModels'.> ...
+%! unloadModel (A, {})
+
+## copyModel
+%!test
+%! count = containers.Map ();
+%! A = ollama ([], '', 'query', ...
+%!             '__transport__', @(varargin) counting_stub (count, varargin{:}));
+%! copyModel (A, 2, 'gpt-oss:copy');
+%! assert_equal (count('copyModel'), 1);
+%! assert_equal (count('listModels'), 2);
+%!shared A
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%!error<ollama.copyModel: MODEL could not be copied.> ...
+%! copyModel (A, 'missing:latest', 'copy:latest')
+%!error<ollama.copyModel: index must be an integer value.> ...
+%! copyModel (A, 1.5, 'copy:latest')
+%!error<ollama.copyModel: index to 'availableModels' property is out of range.> ...
+%! copyModel (A, 4, 'copy:latest')
+%!error<ollama.copyModel: MODEL must be a character vector or an index to 'availableModels'.> ...
+%! copyModel (A, {}, 'copy:latest')
+%!error<ollama.copyModel: NEWMODEL must be a character vector.> ...
+%! copyModel (A, 1, '')
+
+## deleteModel
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! deleteModel (A, 'qwen3.8:27b-q4_K_M');
+%! assert_equal (A.activeModel, '');
+%! assert_equal (A.capabilities, {});
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! deleteModel (A, 2);
+%! assert_equal (A.activeModel, 'qwen3.8:27b-q4_K_M');
+%!shared A
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%!error<ollama.deleteModel: MODEL could not be deleted.> ...
+%! deleteModel (A, 'missing:latest')
+%!error<ollama.deleteModel: index must be an integer value.> deleteModel (A, 1.5)
+%!error<ollama.deleteModel: index to 'availableModels' property is out of range.> ...
+%! deleteModel (A, 4)
+%!error<ollama.deleteModel: MODEL must be a character vector or an index to 'availableModels'.> ...
+%! deleteModel (A, {})
+
+## pullModel
+%!test
+%! count = containers.Map ();
+%! A = ollama ([], '', 'query', ...
+%!             '__transport__', @(varargin) counting_stub (count, varargin{:}));
+%! pullModel (A, 'tiny:latest');
+%! assert_equal (count('pullModel'), 1);
+%! assert_equal (count('listModels'), 2);
+%!shared A
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%!error<ollama.pullModel: pull model manifest: file does not exist> ...
+%! pullModel (A, 'missing:latest')
+%!error<ollama.pullModel: MODEL must be a character vector.> pullModel (A, 1)
+%!error<ollama.pullModel: MODEL must be a character vector.> pullModel (A, ['a'; 'b'])
+%!shared A, state
+%! state = containers.Map ();
+%! A = ollama ([], '', 'query', '__transport__', ...
+%!             @(varargin) dropping_stub (state, varargin{:}));
+%! state('down') = true;
+%!error<ollama.copyModel: MODEL could not be copied.> copyModel (A, 1, 'x:y')
+%!error<ollama: server is inaccessible at http://localhost:11434.> ...
+%! r = A.runningModels;
+
+## setOptions
+%!test
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%! setOptions (A, 'temperature', 1.5, 'seed', 1);
+%! assert_equal (A.options, struct ('temperature', 1.5, 'seed', 1));
+%! setOptions (A, 'temperature', []);
+%! assert_equal (A.options, struct ('seed', 1));
+%! setOptions (A, 'num_ctx', []);
+%! assert_equal (A.options, struct ('seed', 1));
+%!shared A
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%!error<ollama.setOptions: 'options' must be in Name-Value pairs.> ...
+%! setOptions (A, 'temperature')
+%!error<ollama.setOptions: NAME must be a character vector.> setOptions (A, 1, 2)
+%!error<ollama.setOptions: VALUE must be a numeric or logical scalar.> ...
+%! setOptions (A, 'seed', 'x')
+%!error<ollama.setOptions: invalid NAME for custom option.> ...
+%! setOptions (A, 'bogus', 1)
+%!error<ollama.setOptions: 'temperature' must be between 0 and 2.> ...
+%! setOptions (A, 'temperature', 3)
+%!error<ollama.setOptions: 'seed' must be a non-negative integer.> ...
+%! setOptions (A, 'seed', -1)
+
+## showStats
+%!test
+%! E = ollama ([], 'qwen3-embedding:latest', 'embed', ...
+%!             '__transport__', @ollama_stub);
+%! [~] = embed (E, 'Octave');
+%! [~] = evalc ('showStats (E)');
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'query', ...
+%!             '__transport__', @ollama_stub);
+%! [~] = query (A, 'Name the capital of France in one word.');
+%! [~] = evalc ('showStats (A); showOptions (A)');
+
+## properties
+%!shared A
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%!error<ollama.subsasgn: 'readTimeout' must be a finite positive integer of class double.> ...
+%! A.readTimeout = int32 (60);
+%!error<ollama.subsasgn: 'readTimeout' must be a finite positive integer of class double.> ...
+%! A.readTimeout = true;
+%!error<ollama.subsasgn: 'readTimeout' must be a finite positive integer of class double.> ...
+%! A.readTimeout = Inf;
+%!error<ollama.subsasgn: 'writeTimeout' must be a finite positive integer of class double.> ...
+%! A.writeTimeout = 0.5;
+%!error<ollama.subsasgn: chained subscripts not allowed.> A.options.seed = 1;
+%!error<ollama.subsasgn: 'mode' is read only.> A.mode = 'chat';
+%!error<ollama.subsasgn: 'chatHistory' is read only.> A.chatHistory = [];
+%!error<ollama.subsasgn: 'availableModels' is read only.> A.availableModels = {};
+%!error<ollama.subsasgn: 'runningModels' is read only.> A.runningModels = {};
+%!error<ollama.subsasgn: 'responseStats' is read only.> A.responseStats = struct ();
+%!error<ollama.subsasgn: 'systemMessage' must be a character vector.> ...
+%! A.systemMessage = 5;
+%!error<ollama.subsasgn: 'muteThinking' must be a logical scalar.> ...
+%! A.muteThinking = 'yes';
+%!error<ollama.subsasgn: 'thinking' must be either a logical scalar or a character vector.> ...
+%! A.thinking = 1;
 
 ## listModels
 %!test
@@ -441,6 +636,12 @@
 %! query (A, 'Fail.', 'ollama-missing.png')
 %!error<ollama.query: no model has been loaded yet.> ...
 %! query (ollama ([], '', 'query', '__transport__', @ollama_stub), 'Fail.')
+%!error<ollama.query: too many input arguments.> ...
+%! query (ollama ([], 'qwen3.8:27b-q4_K_M', 'query', ...
+%!                '__transport__', @ollama_stub), 'Fail.', 'QUJD', 'REVG')
+%!error<ollama.query: 'qwen3-embedding:latest' is an embedding model; use 'embed'.> ...
+%! query (ollama ([], 'qwen3-embedding:latest', 'embed', ...
+%!                '__transport__', @ollama_stub), 'Octave')
 
 ## chat
 %!test
@@ -557,6 +758,20 @@
 %! [~] = chat (A, {'5', 'add2'}, 'QUJD')
 %!error<ollama.chat: no model has been loaded yet.> ...
 %! chat (ollama ([], '', 'chat', '__transport__', @ollama_stub), 'Fail.')
+%!error<ollama.chat: too many input arguments.> ...
+%! chat (ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', ...
+%!               '__transport__', @ollama_stub), 'Fail.', 'QUJD', 'REVG')
+%!error<ollama.chat: 'qwen3-embedding:latest' is an embedding model; use 'embed'.> ...
+%! chat (ollama ([], 'qwen3-embedding:latest', 'embed', ...
+%!               '__transport__', @ollama_stub))
+%!shared A
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.tools = toolFunction ('add2', 'Add two numbers.', @plus);
+%!error<ollama.chat: tool outputs must answer the tool calls of the model's last reply.> ...
+%! chat (A, {'5', 'add2'})
+%!error<ollama.chat: tool outputs must answer the tool calls of the model's last reply.> ...
+%! [~] = chat (A, 'Name the capital of Greece in one word.');
+%! chat (A, {'5', 'add2'})
 
 ## embed
 %!test
@@ -650,6 +865,12 @@
 %!error<ollama.clearHistory: invalid IDX input.> clearHistory (A, 'bogus')
 %!error<ollama.clearHistory: invalid IDX input.> clearHistory (A, [1, 1])
 %!error<ollama.clearHistory: invalid IDX input.> clearHistory (A, 2)
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! [~] = chat (A, 'Name the capital of Greece in one word.');
+%! [~] = chat (A, 'And of Italy?');
+%! clearHistory (A);
+%! assert_equal (numel (A.chatHistory), 0);
 
 ## capabilities
 %!test
@@ -775,6 +996,11 @@
 %! [txt, thinking] = A('Name the capital of France in one word.');
 %! assert_equal (txt, 'Paris');
 %! assert_equal (numel (thinking), 73);
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! assert_equal ({A.chatHistory.role}, {});
+%! [~] = chat (A, 'Name the capital of Greece in one word.');
+%! assert_equal ({A.chatHistory.role}, {'user', 'assistant'});
 
 ## thinking and tools
 %!test

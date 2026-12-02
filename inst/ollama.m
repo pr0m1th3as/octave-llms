@@ -31,7 +31,7 @@ classdef ollama < handle
   ## the same ollama server and use them concurently to implement more complex
   ## schemes such as RAG, custom tooling, etc.
   ##
-  ## @seealso{calendarDuration, datetime}
+  ## @seealso{toolFunction, toolRegistry, fig2base64}
   ## @end deftp
 
   properties (Dependent = true)
@@ -164,7 +164,7 @@ classdef ollama < handle
     ## @end itemize
     ##
     ## The system message is not part of it.  By default, @qcode{chatHistory}
-    ## is empty, and it is only populated while in @qcode{'chat'} mode.
+    ## is empty, and only the @code{chat} method adds to it.
     ##
     ## @end deftp
     chatHistory = struct ('role', {}, 'content', {}, 'thinking', {}, ...
@@ -330,9 +330,9 @@ classdef ollama < handle
     ## @code{@var{llm} = ollama (@var{serverURL}, @var{model})} also specifies
     ## the active model of the ollama interface @var{llm} which will be used for
     ## inference.  @var{model} must be a character vector specifying an existing
-    ## model at the ollama server.  If the requested model is not available, a
-    ## warning is emitted and no model is set active, which is the default
-    ## behavior when @code{ollama} is called with fewer arguments.  An active
+    ## model at the ollama server.  If the requested model is not available, or
+    ## cannot be loaded, an error is raised.  Without @var{model}, no model is
+    ## set active.  An active
     ## model is mandatory before starting any communication with the ollama
     ## server.  Use the @code{listModels} class method to see the all models
     ## available in the server instance that @var{llm} is interfacing with.  Use
@@ -392,14 +392,18 @@ classdef ollama < handle
         if (any (strcmp (caps, 'embedding')))
           [out, err] = this.transport ('loadModel', model, ...
                                        'embeddingModel', true, ...
-                                       'serverURL', this.serverURL);
+                                       'serverURL', this.serverURL, ...
+                                       'readTimeout', this.readTimeout, ...
+                                       'writeTimeout', this.writeTimeout);
           this.mode = 'embed';
         else
           if (strcmp (this.mode, 'embed'))
             error ("ollama: '%s' is not an embedding model.", model);
           endif
           [out, err] = this.transport ('loadModel', model, ...
-                                       'serverURL', this.serverURL);
+                                       'serverURL', this.serverURL, ...
+                                       'readTimeout', this.readTimeout, ...
+                                       'writeTimeout', this.writeTimeout);
         endif
         if (err)
           this.activeModel = '';
@@ -555,13 +559,15 @@ classdef ollama < handle
       [out, err] = this.transport ('copyModel', {model, newmodel}, ...
                                    'serverURL', this.serverURL);
       if (err)
-        error ("ollama.loadModel: MODEL could not be copied.");
-      else
-        [this.availableModels, err] = this.transport ('listModels', ...
-                                                      'cellstr', ...
-                                                      'serverURL', ...
-                                                      this.serverURL);
+        error ("ollama.copyModel: MODEL could not be copied.");
       endif
+      [out, err] = this.transport ('listModels', 'cellstr', ...
+                                   'serverURL', this.serverURL);
+      if (err)
+        error ("ollama.copyModel: server is inaccessible at %s.", ...
+               this.serverURL);
+      endif
+      this.availableModels = out;
     endfunction
 
     ## -*- texinfo -*-
@@ -575,7 +581,8 @@ classdef ollama < handle
     ## or an integer scalar value indexing an existing model in
     ## @qcode{@var{llm}.availableModels}.  If successful, the available models
     ## in the @qcode{@var{llm}.availableModels} property are updated, otherwise,
-    ## an error is returned.
+    ## an error is returned.  Deleting the active model clears it as
+    ## @code{unloadModel} does.
     ##
     ## @end deftypefn
     function deleteModel (this, model)
@@ -595,18 +602,18 @@ classdef ollama < handle
       [out, err] = this.transport ('deleteModel', model, ...
                                    'serverURL', this.serverURL);
       if (err)
-        error ("ollama.loadModel: MODEL could not be deleted.");
-      else
-        [this.availableModels, err] = this.transport ('listModels', ...
-                                                      'cellstr', ...
-                                                      'serverURL', ...
-                                                      this.serverURL);
+        error ("ollama.deleteModel: MODEL could not be deleted.");
       endif
       if (strcmp (model, this.activeModel))
-        this.activeModel = '';
-        this.thinking = [];
-        this.tools = [];
+        clearActiveModel (this);
       endif
+      [out, err] = this.transport ('listModels', 'cellstr', ...
+                                   'serverURL', this.serverURL);
+      if (err)
+        error ("ollama.deleteModel: server is inaccessible at %s.", ...
+               this.serverURL);
+      endif
+      this.availableModels = out;
     endfunction
 
     ## -*- texinfo -*-
@@ -623,9 +630,13 @@ classdef ollama < handle
     ## character vector with the name of the model or an integer scalar value
     ## indexing an existing model in @qcode{@var{llm}.availableModels}.
     ##
-    ## If loading a model fails, an error message is returned and the properties
-    ## @qcode{activeModel}, @qcode{thinking}, and @qcode{tools} are reset to
-    ## their default values.
+    ## Loading a model reads its capabilities from the server into the
+    ## @qcode{capabilities} property, turns thinking on for a model capable of
+    ## it, removes any @qcode{tools} the model cannot call, and switches to
+    ## @qcode{'embed'} mode for an embedding model or from it for any other.
+    ## If the server cannot describe the model, an error is raised and the
+    ## interface is left as it was.  If the model cannot be loaded, an error is
+    ## raised and no model is left active, as after @code{unloadModel}.
     ##
     ## You can load multiple models conncurently and you are only limited by the
     ## hardware specifications of the ollama server, which @var{llm} interfaces
@@ -650,32 +661,31 @@ classdef ollama < handle
                        " vector or an index to 'availableModels'."));
       endif
       caps = readCapabilities (this, model);
+      embedding = any (strcmp (caps, 'embedding'));
+      [out, err] = this.transport ('loadModel', model, ...
+                                   'embeddingModel', embedding, ...
+                                   'serverURL', this.serverURL, ...
+                                   'readTimeout', this.readTimeout, ...
+                                   'writeTimeout', this.writeTimeout);
+      if (err)
+        clearActiveModel (this);
+        error ("ollama.loadModel: MODEL could not be loaded.");
+      endif
       this.activeModel = model;
       this.capabilities = caps;
-      if (any (strcmp (caps, 'embedding')))
-        [out, err] = this.transport ('loadModel', model, ...
-                                     'embeddingModel', true, ...
-                                     'serverURL', this.serverURL);
+      if (embedding)
         this.mode = 'embed';
+        this.thinking = [];
       else
-        [out, err] = this.transport ('loadModel', model, ...
-                                     'serverURL', this.serverURL);
         ## A text model replacing an embedding model returns to query mode
         if (strcmp (this.mode, 'embed'))
           this.mode = 'query';
         endif
-      endif
-      if (err)
-        this.activeModel = '';
-        this.capabilities = {};
-        this.thinking = [];
-        this.tools = [];
-        error ("ollama.loadModel: MODEL could not be loaded.");
-      endif
-      ## Thinking is on by default for a model capable of it, unless
-      ## mode == 'embed'
-      if (! strcmp (this.mode, 'embed'))
+        ## Thinking is on by default for a model capable of it
         this.thinking = any (strcmp (caps, 'thinking'));
+      endif
+      if (! any (strcmp (caps, 'tools')))
+        this.tools = [];
       endif
     endfunction
 
@@ -693,8 +703,10 @@ classdef ollama < handle
     ## from memory after five minutes, unless otherwise instructed.
     ##
     ## If the model you unload is also the active model in the ollama interface
-    ## object, then the @qcode{activeModel} property is also cleared.  You need
-    ## to set an active model before inference.
+    ## object, then the @qcode{activeModel}, @qcode{capabilities},
+    ## @qcode{thinking} and @qcode{tools} properties are also cleared, and
+    ## @qcode{'embed'} mode returns to @qcode{'query'}.  You need to set an
+    ## active model before inference.
     ##
     ## @end deftypefn
     function unloadModel (this, model)
@@ -712,13 +724,13 @@ classdef ollama < handle
                        " vector or an index to 'availableModels'."));
       endif
       [out, err] = this.transport ('unloadModel', model, ...
-                                   'serverURL', this.serverURL);
+                                   'serverURL', this.serverURL, ...
+                                   'readTimeout', this.readTimeout, ...
+                                   'writeTimeout', this.writeTimeout);
       if (err)
-        error ("ollama.unloadModel: MODEL not found.");
+        error ("ollama.unloadModel: MODEL could not be unloaded.");
       elseif (strcmp (this.activeModel, model))
-        this.activeModel = '';
-        this.thinking = [];
-        this.tools = [];
+        clearActiveModel (this);
       endif
     endfunction
 
@@ -735,23 +747,27 @@ classdef ollama < handle
     ##
     ## @end deftypefn
     function pullModel (this, model)
-      if (! ischar (model))
+      if (! (ischar (model) && isrow (model)))
         error ("ollama.pullModel: MODEL must be a character vector.");
       endif
       [out, err] = this.transport ('pullModel', model, ...
-                                   'serverURL', this.serverURL);
+                                   'serverURL', this.serverURL, ...
+                                   'readTimeout', this.readTimeout, ...
+                                   'writeTimeout', this.writeTimeout);
       if (err)
         msg = strcat ("If you get a time out error, try to increase the", ...
                       " 'readTimeout' and 'writeTimeout' parameters\n", ...
                       "   to allow more time for ollama server to download", ...
                       " the requested model.");
         error ("ollama.pullModel: %s\n   %s", out, msg);
-      else
-        [this.availableModels, err] = this.transport ('listModels', ...
-                                                      'cellstr', ...
-                                                      'serverURL', ...
-                                                      this.serverURL);
       endif
+      [out, err] = this.transport ('listModels', 'cellstr', ...
+                                   'serverURL', this.serverURL);
+      if (err)
+        error ("ollama.pullModel: server is inaccessible at %s.", ...
+               this.serverURL);
+      endif
+      this.availableModels = out;
     endfunction
 
     ## -*- texinfo -*-
@@ -872,160 +888,200 @@ classdef ollama < handle
         endif
         switch (name)
           case 'num_keep'
-            if (isfield (this.options, 'num_keep') && isempty (value))
-              this.options = rmfield (this.options, 'num_keep');
+            if (isempty (value))
+              if (isfield (this.options, 'num_keep'))
+                this.options = rmfield (this.options, 'num_keep');
+              endif
             elseif (fix (value) == value && value >= 0)
               this.options.num_keep = value;
             else
               error ("ollama.setOptions: 'num_keep' must be a non-negative integer.");
             endif
           case 'seed'
-            if (isfield (this.options, 'seed') && isempty (value))
-              this.options = rmfield (this.options, 'seed');
+            if (isempty (value))
+              if (isfield (this.options, 'seed'))
+                this.options = rmfield (this.options, 'seed');
+              endif
             elseif (fix (value) == value && value >= 0)
               this.options.seed = value;
             else
               error ("ollama.setOptions: 'seed' must be a non-negative integer.");
             endif
           case 'num_predict'
-            if (isfield (this.options, 'num_predict') && isempty (value))
-              this.options = rmfield (this.options, 'num_predict');
+            if (isempty (value))
+              if (isfield (this.options, 'num_predict'))
+                this.options = rmfield (this.options, 'num_predict');
+              endif
             elseif (fix (value) == value && value >= 0)
               this.options.num_predict = value;
             else
               error ("ollama.setOptions: 'num_predict' must be a non-negative integer.");
             endif
           case 'top_k'
-            if (isfield (this.options, 'top_k') && isempty (value))
-              this.options = rmfield (this.options, 'top_k');
+            if (isempty (value))
+              if (isfield (this.options, 'top_k'))
+                this.options = rmfield (this.options, 'top_k');
+              endif
             elseif (fix (value) == value && value >= 0)
               this.options.top_k = value;
             else
               error ("ollama.setOptions: 'top_k' must be a non-negative integer.");
             endif
           case 'top_p'
-            if (isfield (this.options, 'top_p') && isempty (value))
-              this.options = rmfield (this.options, 'top_p');
+            if (isempty (value))
+              if (isfield (this.options, 'top_p'))
+                this.options = rmfield (this.options, 'top_p');
+              endif
             elseif (value >= 0 && value <= 1)
               this.options.top_p = value;
             else
               error ("ollama.setOptions: 'top_p' must be between 0 and 1.");
             endif
           case 'min_p'
-            if (isfield (this.options, 'min_p') && isempty (value))
-              this.options = rmfield (this.options, 'min_p');
+            if (isempty (value))
+              if (isfield (this.options, 'min_p'))
+                this.options = rmfield (this.options, 'min_p');
+              endif
             elseif (value >= 0 && value <= 1)
               this.options.min_p = value;
             else
               error ("ollama.setOptions: 'min_p' must be between 0 and 1.");
             endif
           case 'typical_p'
-            if (isfield (this.options, 'typical_p') && isempty (value))
-              this.options = rmfield (this.options, 'typical_p');
+            if (isempty (value))
+              if (isfield (this.options, 'typical_p'))
+                this.options = rmfield (this.options, 'typical_p');
+              endif
             elseif (value >= 0 && value <= 1)
               this.options.typical_p = value;
             else
               error ("ollama.setOptions: 'typical_p' must be between 0 and 1.");
             endif
           case 'repeat_last_n'
-            if (isfield (this.options, 'repeat_last_n') && isempty (value))
-              this.options = rmfield (this.options, 'repeat_last_n');
+            if (isempty (value))
+              if (isfield (this.options, 'repeat_last_n'))
+                this.options = rmfield (this.options, 'repeat_last_n');
+              endif
             elseif (fix (value) == value && value >= 0)
               this.options.repeat_last_n = value;
             else
               error ("ollama.setOptions: 'repeat_last_n' must be a non-negative integer.");
             endif
           case 'temperature'
-            if (isfield (this.options, 'temperature') && isempty (value))
-              this.options = rmfield (this.options, 'temperature');
+            if (isempty (value))
+              if (isfield (this.options, 'temperature'))
+                this.options = rmfield (this.options, 'temperature');
+              endif
             elseif (value >= 0 && value <= 2)
               this.options.temperature = value;
             else
-              error ("ollama.setOptions: 'temperature' must be between 0 and 1.");
+              error ("ollama.setOptions: 'temperature' must be between 0 and 2.");
             endif
           case 'repeat_penalty'
-            if (isfield (this.options, 'repeat_penalty') && isempty (value))
-              this.options = rmfield (this.options, 'repeat_penalty');
+            if (isempty (value))
+              if (isfield (this.options, 'repeat_penalty'))
+                this.options = rmfield (this.options, 'repeat_penalty');
+              endif
             elseif (value >= 0)
               this.options.repeat_penalty = value;
             else
               error ("ollama.setOptions: 'repeat_penalty' must be positive.");
             endif
           case 'presence_penalty'
-            if (isfield (this.options, 'presence_penalty') && isempty (value))
-              this.options = rmfield (this.options, 'presence_penalty');
+            if (isempty (value))
+              if (isfield (this.options, 'presence_penalty'))
+                this.options = rmfield (this.options, 'presence_penalty');
+              endif
             elseif (value >= 0)
               this.options.presence_penalty = value;
             else
               error ("ollama.setOptions: 'presence_penalty' must be positive.");
             endif
           case 'frequency_penalty'
-            if (isfield (this.options, 'frequency_penalty') && isempty (value))
-              this.options = rmfield (this.options, 'frequency_penalty');
+            if (isempty (value))
+              if (isfield (this.options, 'frequency_penalty'))
+                this.options = rmfield (this.options, 'frequency_penalty');
+              endif
             elseif (value >= 0)
               this.options.frequency_penalty = value;
             else
               error ("ollama.setOptions: 'frequency_penalty' must be positive.");
             endif
           case 'penalize_newline'
-            if (isfield (this.options, 'penalize_newline') && isempty (value))
-              this.options = rmfield (this.options, 'penalize_newline');
+            if (isempty (value))
+              if (isfield (this.options, 'penalize_newline'))
+                this.options = rmfield (this.options, 'penalize_newline');
+              endif
             elseif (islogical (value))
               this.options.penalize_newline = value;
             else
               error ("ollama.setOptions: 'penalize_newline' must be logical.");
             endif
           case 'numa'
-            if (isfield (this.options, 'numa') && isempty (value))
-              this.options = rmfield (this.options, 'numa');
+            if (isempty (value))
+              if (isfield (this.options, 'numa'))
+                this.options = rmfield (this.options, 'numa');
+              endif
             elseif (islogical (value))
               this.options.numa = value;
             else
               error ("ollama.setOptions: 'numa' must be logical.");
             endif
           case 'num_ctx'
-            if (isfield (this.options, 'num_ctx') && isempty (value))
-              this.options = rmfield (this.options, 'num_ctx');
+            if (isempty (value))
+              if (isfield (this.options, 'num_ctx'))
+                this.options = rmfield (this.options, 'num_ctx');
+              endif
             elseif (fix (value) == value && value >= 0)
               this.options.num_ctx = value;
             else
               error ("ollama.setOptions: 'num_ctx' must be a non-negative integer.");
             endif
           case 'num_batch'
-            if (isfield (this.options, 'num_batch') && isempty (value))
-              this.options = rmfield (this.options, 'num_batch');
+            if (isempty (value))
+              if (isfield (this.options, 'num_batch'))
+                this.options = rmfield (this.options, 'num_batch');
+              endif
             elseif (fix (value) == value && value >= 0)
               this.options.num_batch = value;
             else
               error ("ollama.setOptions: 'num_batch' must be a non-negative integer.");
             endif
           case 'num_gpu'
-            if (isfield (this.options, 'num_gpu') && isempty (value))
-              this.options = rmfield (this.options, 'num_gpu');
+            if (isempty (value))
+              if (isfield (this.options, 'num_gpu'))
+                this.options = rmfield (this.options, 'num_gpu');
+              endif
             elseif (fix (value) == value && value >= 0)
               this.options.num_gpu = value;
             else
               error ("ollama.setOptions: 'num_gpu' must be a non-negative integer.");
             endif
           case 'main_gpu'
-            if (isfield (this.options, 'main_gpu') && isempty (value))
-              this.options = rmfield (this.options, 'main_gpu');
+            if (isempty (value))
+              if (isfield (this.options, 'main_gpu'))
+                this.options = rmfield (this.options, 'main_gpu');
+              endif
             elseif (fix (value) == value && value >= 0)
               this.options.main_gpu = value;
             else
               error ("ollama.setOptions: 'main_gpu' must be a non-negative integer.");
             endif
           case 'use_mmap'
-            if (isfield (this.options, 'use_mmap') && isempty (value))
-              this.options = rmfield (this.options, 'use_mmap');
+            if (isempty (value))
+              if (isfield (this.options, 'use_mmap'))
+                this.options = rmfield (this.options, 'use_mmap');
+              endif
             elseif (islogical (value))
               this.options.use_mmap = value;
             else
               error ("ollama.setOptions: 'use_mmap' must be logical.");
             endif
           case 'num_thread'
-            if (isfield (this.options, 'num_thread') && isempty (value))
-              this.options = rmfield (this.options, 'num_thread');
+            if (isempty (value))
+              if (isfield (this.options, 'num_thread'))
+                this.options = rmfield (this.options, 'num_thread');
+              endif
             elseif (fix (value) == value && value >= 0)
               this.options.num_thread = value;
             else
@@ -1164,6 +1220,9 @@ classdef ollama < handle
       ## Check active model exists
       if (isempty (this.activeModel))
         error ("ollama.query: no model has been loaded yet.");
+      elseif (any (strcmp (this.capabilities, 'embedding')))
+        error ("ollama.query: '%s' is an embedding model; use 'embed'.", ...
+               this.activeModel);
       endif
       ## Allow mode selection
       if (nargin < 2 && nargout == 0)
@@ -1190,6 +1249,9 @@ classdef ollama < handle
         endif
         fmtargs = {'format', schema};
         nargs -= 1;
+      endif
+      if (nargs > 3)
+        error ("ollama.query: too many input arguments.");
       endif
       ## Validate any images
       if (nargs > 2)
@@ -1371,6 +1433,9 @@ classdef ollama < handle
       ## Check active model exists
       if (isempty (this.activeModel))
         error ("ollama.chat: no model has been loaded yet.");
+      elseif (any (strcmp (this.capabilities, 'embedding')))
+        error ("ollama.chat: '%s' is an embedding model; use 'embed'.", ...
+               this.activeModel);
       endif
       ## Allow mode selection
       if (nargin < 2 && nargout == 0)
@@ -1390,6 +1455,9 @@ classdef ollama < handle
         fmtargs = {'format', schema};
         nargs -= 1;
       endif
+      if (nargs > 3)
+        error ("ollama.chat: too many input arguments.");
+      endif
       ## Validate any images
       images = {};
       if (nargs > 2)
@@ -1408,6 +1476,13 @@ classdef ollama < handle
       elseif (iscellstr (prompt) && columns (prompt) == 2 && ! isempty (prompt))
         if (! isempty (images))
           error ("ollama.chat: IMAGE cannot be given with tool outputs.");
+        endif
+        ## Tool outputs answer the tool calls of the last reply
+        H = this.chatHistory;
+        if (isempty (H) || ! strcmp (H(end).role, 'assistant')
+                        || isempty (H(end).toolCalls))
+          error (strcat ("ollama.chat: tool outputs must answer the tool", ...
+                         " calls of the model's last reply."));
         endif
         newmsg = struct ('role', 'tool', 'content', prompt(:,1), ...
                          'thinking', '', 'toolCalls', [], 'images', {{}}, ...
@@ -1583,17 +1658,32 @@ classdef ollama < handle
         disp ("No stats to show. Make a query first or start a chat.");
         return;
       endif
-      fprintf ("\n  Query answered by '%s' at: %s\n\n", ...
-               RS.model, RS.created_at);
-      fprintf ("%+25s: %0.2f (sec)\n", 'Total duration', ...
-               round (RS.total_duration / 1e+7) / 100);
-      fprintf ("%+25s: %0.2f (sec)\n", 'Load duration', ...
-               round (RS.load_duration / 1e+7) / 100);
-      fprintf ("%+25s: %0.2f (sec)\n\n", 'Evaluation duration', ...
-               round (RS.eval_duration / 1e+7) / 100);
-      fprintf ("%+25s: %d (tokens)\n", 'Prompt count', ...
-               RS.prompt_eval_count);
-      fprintf ("%+25s: %d (tokens)\n\n", 'Evaluation count', RS.eval_count);
+      ## An embedding reply carries no time stamp and no evaluation figures,
+      ## so only the figures present are shown
+      if (isfield (RS, 'created_at'))
+        fprintf ("\n  Query answered by '%s' at: %s\n\n", ...
+                 RS.model, RS.created_at);
+      else
+        fprintf ("\n  Request answered by '%s'\n\n", RS.model);
+      endif
+      stats = {'total_duration', 'Total duration', '%+25s: %0.2f (sec)\n';
+               'load_duration', 'Load duration', '%+25s: %0.2f (sec)\n';
+               'eval_duration', 'Evaluation duration', '%+25s: %0.2f (sec)\n';
+               'prompt_eval_count', 'Prompt count', '%+25s: %d (tokens)\n';
+               'eval_count', 'Evaluation count', '%+25s: %d (tokens)\n'};
+      for i = 1:rows (stats)
+        if (isfield (RS, stats{i,1}))
+          val = RS.(stats{i,1});
+          if (i < 4)
+            val = round (val / 1e+7) / 100;
+          endif
+          fprintf (stats{i,3}, stats{i,2}, val);
+        endif
+        if (i == 3)
+          fprintf ("\n");
+        endif
+      endfor
+      fprintf ("\n");
     endfunction
 
     ## -*- texinfo -*-
@@ -1725,13 +1815,16 @@ classdef ollama < handle
       H = this.chatHistory;
       if (isempty (H))
         return;
+      elseif (strcmp (idx, 'all'))
+        this.chatHistory = H([]);
+        return;
       endif
       ## Each turn starts with a user message
       first = find (strcmp ({H.role}, 'user'));
       last = [first(2:end) - 1, numel(H)];
       nturns = numel (first);
-      if (strcmp (idx, 'all'))
-        drop = 1:nturns;
+      if (strcmp (idx, 'first'))
+        drop = 1;
       elseif (strcmp (idx, 'first'))
         drop = 1;
       elseif (strcmp (idx, 'last'))
@@ -1866,6 +1959,10 @@ classdef ollama < handle
             case 'runningModels'
               [out, err] = this.transport ('listRunningModels', 'cellstr', ...
                                            'serverURL', this.serverURL);
+              if (err)
+                error ("ollama: server is inaccessible at %s.", ...
+                       this.serverURL);
+              endif
             case 'availableModels'
               out = this.availableModels;
             case 'capabilities'
@@ -1903,11 +2000,15 @@ classdef ollama < handle
           endswitch
       endswitch
 
-      ## Chained references return every value they yield
+      ## Chained references return every value they yield, which may be none
       if (isempty (chain_s))
         varargout{1} = out;
       else
-        [varargout{1:max (nargout, 1)}] = subsref (out, chain_s);
+        nout = nargout;
+        if (nout == 0)
+          nout = min (1, __nvalues__ (out, chain_s));
+        endif
+        [varargout{1:nout}] = subsref (out, chain_s);
       endif
 
     endfunction
@@ -1919,27 +2020,14 @@ classdef ollama < handle
       if (numel (s) < 2 || ! strcmp (s(1).type, '.'))
         return;
       endif
-      val = subsref (this, s(1));
-      for k = 2:numel (s) - 1
-        val = subsref (val, s(k));
-      endfor
-      switch (s(end).type)
-        case '.'
-          if (isstruct (val))
-            n = numel (val);
-          endif
-        case '{}'
-          if (iscell (val))
-            n = numel (val(s(end).subs{:}));
-          endif
-      endswitch
+      n = __nvalues__ (subsref (this, s(1)), s(2:end));
     endfunction
 
     ## Class specific subscripted assignment
     function this = subsasgn (this, s, val)
 
       if (numel (s) > 1)
-        error ("calendarDuration.subsasgn: chained subscripts not allowed.");
+        error ("ollama.subsasgn: chained subscripts not allowed.");
       endif
       switch s.type
         case '()'
@@ -1972,18 +2060,24 @@ classdef ollama < handle
             case 'activeModel'
               loadModel (this, val);
             case 'readTimeout'
-              if (isscalar (val) && val > 0 && fix (val) == val)
+              ## The backend takes a double, and Inf has no integer value
+              if (isscalar (val) && isa (val, 'double') && isreal (val)
+                                 && isfinite (val) && val > 0
+                                 && fix (val) == val)
                 this.readTimeout = val;
               else
                 error (strcat ("ollama.subsasgn: 'readTimeout' must be", ...
-                               " a scalar with positive integer value."));
+                               " a finite positive integer of class double."));
               endif
             case 'writeTimeout'
-              if (isscalar (val) && val > 0 && fix (val) == val)
+              ## The backend takes a double, and Inf has no integer value
+              if (isscalar (val) && isa (val, 'double') && isreal (val)
+                                 && isfinite (val) && val > 0
+                                 && fix (val) == val)
                 this.writeTimeout = val;
               else
                 error (strcat ("ollama.subsasgn: 'writeTimeout' must be", ...
-                               " a scalar with positive integer value."));
+                               " a finite positive integer of class double."));
               endif
             case 'options'
               if (iscell (val) && numel (val) == 2)
@@ -1996,7 +2090,7 @@ classdef ollama < handle
               if (ischar (val) && isvector (val))
                 if (strcmp (this.mode, 'chat') && ! isempty (this.chatHistory))
                   error (strcat ("ollama.subsasgn: 'systemMessage' cannot", ...
-                                 " be modifed during a chat session."));
+                                 " be modified during a chat session."));
                 endif
                 this.systemMessage = val;
               else
@@ -2102,7 +2196,27 @@ classdef ollama < handle
       if (err)
         error ("ollama: could not get MODEL info for '%s'", model);
       endif
-      caps = jsondecode (out).capabilities;
+      info = jsondecode (out);
+      if (! isfield (info, 'capabilities'))
+        error (strcat ("ollama: the server does not report the", ...
+                       " capabilities of '%s'; a newer Ollama is", ...
+                       " required."), model);
+      endif
+      caps = info.capabilities;
+      if (isempty (caps))
+        caps = {};
+      endif
+    endfunction
+
+    ## No active model: the state after unloading or deleting it
+    function clearActiveModel (this)
+      this.activeModel = '';
+      this.capabilities = {};
+      this.thinking = [];
+      this.tools = [];
+      if (strcmp (this.mode, 'embed'))
+        this.mode = 'query';
+      endif
     endfunction
 
     ## Helper function for listing available and running models
@@ -2162,6 +2276,26 @@ classdef ollama < handle
   endmethods
 
 endclassdef
+
+## Number of values the reference S into VAL yields: every element of a
+## structure array for a final field name, every selected cell for a final
+## brace index, one otherwise
+function n = __nvalues__ (val, s)
+  for k = 1:numel (s) - 1
+    val = subsref (val, s(k));
+  endfor
+  n = 1;
+  switch (s(end).type)
+    case '.'
+      if (isstruct (val))
+        n = numel (val);
+      endif
+    case '{}'
+      if (iscell (val))
+        n = numel (val(s(end).subs{:}));
+      endif
+  endswitch
+endfunction
 
 ## Private function for printing inference text output within the screen's limit
 function __disp__ (txt)
