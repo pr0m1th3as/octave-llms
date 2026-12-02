@@ -585,6 +585,10 @@ classdef ollama < handle
       else
         [out, err] = this.transport ('loadModel', model, ...
                                      'serverURL', this.serverURL);
+        ## A text model replacing an embedding model returns to query mode
+        if (strcmp (this.mode, 'embed'))
+          this.mode = 'query';
+        endif
       endif
       if (err)
         this.activeModel = '';
