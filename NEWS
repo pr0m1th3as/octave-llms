@@ -1,34 +1,68 @@
-Summary of important user-visible changes for llms 0.2.1:
+Summary of important user-visible changes for llms 0.3.0:
 ---------------------------------------------------------
 
- A bug-fix release.  Four of the five items are on the path a first use takes:
- clearing a chat history, setting a system message, and dispatching a tool call
- whose arguments arrive in the order the model chose rather than the order they
- were declared in.
+ This release returns thinking and tool calls as outputs of their own, keeps
+ the chat history one message per element, reads a model's capabilities once
+ and logs the usage of every request.  It fixes three ways of crashing Octave
+ and many bugs found by a new set of self-tests that runs without a server.
+ It changes what `query`, `chat` and `chatHistory` return; see below.
 
- ** `clearHistory (llm)` raised "Invalid call to index" and cleared nothing.
-    Its numeric form was inverted as well: `clearHistory (llm, [1 2])` was
-    rejected as invalid while `clearHistory (llm, [2 2])` was accepted.
+ ** `capabilities` is a read-only property with the active model's
+    capabilities, read when the model is loaded; assigning `thinking` or
+    `tools` no longer contacts the server.
 
- ** `systemMessage` could be assigned but not read back.  `muteThinking` could
-    be neither read nor written, although it is documented and is consulted in
-    three places internally.  Both properties now work, and `muteThinking` is
-    validated as a logical scalar.
+ ** `usage` is a read-only table with a row for each `query`, `chat` and
+    `embed` request: time, method, model, tokens, durations and stop reason.
+    `clearUsage` empties it.
 
- ** A tool call whose arguments arrived in a different order from the declared
-    one was rejected, and rejected silently.  The members of a JSON object are
-    unordered, so this struck at random depending on the model and the call.
-    Argument names are now matched as a set, and the values are read in the
-    declared order.
+ ** `tools = []` removes the tools, `llm(input)` calls `embed` in embedding
+    mode, and `query` takes image files and Base64 images in one call, as
+    `chat` does.
 
- ** A rejected tool call now returns the reason as its tool result instead of
-    nothing at all.  Through a `toolRegistry` it previously produced an empty
-    cell, so the model was told nothing and either repeated the call or
-    invented an answer.
+ ** Octave crashed when the server dropped the connection or a model load
+    outlasted the read timeout, when a prompt or tool result was not valid
+    UTF-8, and when `fig2base64` got no pixels from the graphics toolkit
+    (gnuplot, `octave-cli`).  These now raise errors or replace the invalid
+    bytes, and loading, unloading and pulling a model use `readTimeout` and
+    `writeTimeout`.
 
- ** New: optional tool parameters.  `addParameters` accepts Name/Value pairs
-    after its fourth argument, where "default" marks a parameter optional and
-    supplies the value used when a call leaves it out, and "enum" may be given
-    the same way.  A parameter with a default is omitted from the schema's
-    required list and the default is advertised to the model.  The positional
-    fifth argument keeps its meaning.
+ ** Tool calling: a `toolRegistry` holding one tool was refused by the
+    server, an empty user message followed every tool output, and
+    `toolFunction.evalFunction` failed on a reply with two or more calls.
+    Tool outputs sent when the model called no tool are refused; they broke
+    the history.
+
+ ** Chat: a custom `systemMessage` had no effect, a reply with neither
+    thinking nor tool calls was lost with an index error, a printed reply
+    failed with thinking off, and `showHistory` failed on a history with an
+    image.
+
+ ** Models: `listModels` and `listRunningModels` with 'table' failed whenever
+    a model was listed.  `loadModel` kept tools the new model cannot call and
+    could leave embedding mode in place, and unloading or deleting the active
+    model left its capabilities behind.
+
+ ** `query` and `chat` refuse extra inputs, which they dropped, and an
+    embedding model.  `readTimeout` and `writeTimeout` refuse values that
+    made every later request fail, `setOptions` with [] no longer fails for an
+    option not set, and `showStats` works after `embed`.
+
+ ** `help ollama.chat` printed raw Texinfo, and several error messages named
+    the wrong method or range.
+
+
+Backwards incompatible improvements:
+
+ ** The package requires `datatypes` 1.6.3 or later.
+
+ ** `query` and `chat` return the answer as a character vector, with the
+    thinking and, for `chat`, the tool calls as further outputs:
+    `[txt, thinking, toolCalls] = chat (...)`, the calls ready for
+    `evalFunction`.  Thinking used to turn the answer into a cell array.
+
+ ** `chatHistory` is a structure array with an element per message, where it
+    was an N-by-3 cell array; `showHistory` and `clearHistory` count turns,
+    a prompt and the messages after it.
+
+ ** `muteThinking` is true by default, as documented, so printed replies show
+    the answer alone.
