@@ -574,3 +574,9 @@
 %!error<ollama.subsasgn: cannot assign 'tools' without an active model.> ...
 %! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
 %! A.tools = t;
+%!error<ollama.subsasgn: 'tools' must be a 'toolFunction' or a 'toolRegistry' object, or empty.> ...
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.tools = {};
+%!error<ollama.subsasgn: 'serverURL' is set at construction.> ...
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%! A.serverURL = 'http://host:11434';
