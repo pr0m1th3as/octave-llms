@@ -225,7 +225,8 @@ classdef ollama < handle
     ## available.  Unless an active model capable of tool calling is set, the
     ## @qcode{tools} property is empty.  Moreover, tools can only be assigned
     ## when the active model is tool capable.  Use dot notation to access and/or
-    ## assign a @qcode{toolFunction} object or a @qcode{toolRegistry} object.
+    ## assign a @qcode{toolFunction} object or a @qcode{toolRegistry} object,
+    ## or an empty array, as in @code{@var{llm}.tools = []}, to remove them.
     ##
     ## @end deftp
     tools = [];
@@ -1907,6 +1908,8 @@ classdef ollama < handle
                                  " model does not support 'tools'"));
                 endif
                 this.tools = val;
+              elseif (isnumeric (val) && isempty (val))
+                this.tools = [];
               else
                 error (strcat ("ollama.subsasgn: 'tool' must be either a", ...
                                " 'toolFunction' or a 'toolRegistry' object."));
