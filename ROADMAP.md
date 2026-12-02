@@ -33,7 +33,7 @@ back; and `fig2base64` for putting an Octave figure into a prompt to a
 vision-capable model. All of it crosses a single `__ollama__` backend built on a
 customised `ollama.hpp`, so there is one place where the wire protocol lives.
 
-**Two of milestone 1's three pieces are delivered.** Structured output shipped
+**Part of milestone 1 is delivered.** Structured output shipped
 in 0.2.0: a scalar structure passed to `query` or `chat` is sent as a JSON
 schema constraining the reply, which then decodes with `jsondecode` rather than
 being parsed by inspection. And tool calling *works*, which it had not in any
@@ -85,30 +85,42 @@ Everything below is checked against those three lines.
 
 ## Milestone 1 — ground to build on (0.3.0)
 
-Structured output is delivered; see above. Two pieces remain, and everything
-after depends on both.
+Structured output is delivered; see above. Four pieces remain, in this order,
+each resting on the one before. All four ship together in 0.3.0, which breaks
+compatibility on purpose.
 
 **A seam under the `ollama` class.** The class's constructor contacts the
-server, so no object can be built without one and almost nothing in the class is
-reachable by a test: `setOptions` validation over every option it accepts, the
-`subsref` and `subsasgn` property gating, `query` and `chat` argument handling,
-and response decoding are all currently verified only by live runs against a
-real server, which is weaker than a suite and cannot run in CI.
+server, so no object can be built without one and almost nothing in the class
+is reachable by a test. Every call to `__ollama__` goes through a hidden
+property holding a function handle, `@__ollama__` by default and set only
+through a hidden constructor option. Tests are in two layers: offline
+self-tests in `inst/tests/ollama.m-tst`, where a stub returns JSON replies
+recorded once from a live server and kept as fixtures, so every branch of
+`query`, `chat`, `embed`, the property gating and the printing is covered in
+`pkg test` and in CI; and a small live suite that runs when a server answers and
+is skipped otherwise, guarding the wire protocol against server upgrades.
 
-This is the real work of the testing item, and it is a design question rather
-than a typing one — either a transport that can be substituted, or a suite
-honest about requiring a server, or both at different layers. It goes first
-because the defects it would have caught are on record: two of the six that
-broke tool calling live in `ollama.chat` and are guarded by nothing today.
+**One message representation.** `query` and `chat` return the answer as a
+character vector whatever the model: `[txt, thinking, toolCalls] = chat (...)`
+and `[txt, thinking] = query (...)`, the extra outputs empty when absent.
+`chatHistory` is a struct array with one element per message and the fields
+`role`, `content`, `thinking`, `toolCalls`, `images` and `toolName`, as in the
+server's own message schema, so user, assistant, tool and system messages are
+all first-class: several tool calls in one turn, results matched to their
+calls, a conversation trimmed or replayed, a transcript saved with one
+`jsonencode`. This is the ground the agents milestone stands on.
 
-**Per-call accounting.** `responseStats` holds only the most recent response. A
-single query is fine; an agent run is a dozen calls whose cost is currently
-unmeasurable, and a corpus ingest is thousands. A transcript carrying tokens and
-duration per call replaces it, without changing what `showStats` shows.
+**Per-call accounting.** `responseStats` keeps the most recent response, and
+`showStats` is unchanged. A read-only `usage` table adds one row per request:
+time, method, model, prompt and output tokens, total, load and evaluation
+durations, and the stop reason. It is held as a preallocated struct array and
+built as a table only when read; `clearHistory` leaves it, `clearUsage` resets
+it. An agent run is a dozen calls and a corpus ingest thousands; each becomes
+measurable, and the table goes straight into `statistics`.
 
-Note that this changes a documented public property, so it is a breaking change
-and wants a release of its own rather than a place in a bug-fix bundle. That is
-why it did not ship in 0.2.0.
+**Printed thinking muted by default.** `muteThinking` is `true`, as documented:
+with thinking returned as its own output, the flag governs only what `query`,
+`chat` and `showHistory` print, and the printed default is the answer alone.
 
 ## Milestone 2 — the semantic analysis stack (0.4.0)
 
