@@ -54,9 +54,10 @@
 %!        key = arg ('prompt');
 %!      elseif (any (strcmp (names, 'message')))
 %!        msg = arg ('message');
-%!        key = msg{end,1};
-%!        if (iscell (key))
-%!          key = ['tool:', key{end,2}];
+%!        if (strcmp (msg(end).role, 'tool'))
+%!          key = ['tool:', msg(end).toolName];
+%!        else
+%!          key = msg(end).content;
 %!        endif
 %!      else
 %!        key = strjoin (arg ('input'), '|');

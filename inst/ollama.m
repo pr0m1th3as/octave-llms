@@ -98,16 +98,29 @@ classdef ollama < handle
     ##
     ## Chat history of current session.
     ##
-    ## Contains an @math{Nx3} cell array with the history of user prompts,
-    ## images (if any), and models response for a given chat session. The first
-    ## column contains character vectors with the user's prompts, the second
-    ## column contains a nested cell array with any images attached to the
-    ## corresponding user prompt (otherwise it is empty), and the third column
-    ## contains the model's responses.  By default, @qcode{chatHistory} is an
-    ## empty cell array, and it is only populated while in  @qcode{'chat'} mode.
+    ## Contains an @math{Nx1} structure array with one element per message of
+    ## the chat session, in order, and the following fields:
+    ##
+    ## @itemize
+    ## @item @qcode{role}: @qcode{'user'} for a prompt, @qcode{'assistant'}
+    ## for a response of the model, or @qcode{'tool'} for the output of an
+    ## evaluated tool.
+    ## @item @qcode{content}: the text of the message.
+    ## @item @qcode{thinking}: the model's thinking, empty if there is none.
+    ## @item @qcode{toolCalls}: the model's tool calls as a structure array,
+    ## empty if there are none.
+    ## @item @qcode{images}: a cell array of base64 encoded images sent with a
+    ## prompt, empty if there are none.
+    ## @item @qcode{toolName}: the name of the tool whose output the message
+    ## holds, empty for other messages.
+    ## @end itemize
+    ##
+    ## The system message is not part of it.  By default, @qcode{chatHistory}
+    ## is empty, and it is only populated while in @qcode{'chat'} mode.
     ##
     ## @end deftp
-    chatHistory = {};
+    chatHistory = struct ('role', {}, 'content', {}, 'thinking', {}, ...
+                          'toolCalls', {}, 'images', {}, 'toolName', {});
   endproperties
 
   properties (GetAccess = public)
@@ -1121,6 +1134,13 @@ classdef ollama < handle
       endif
       ## Validate any images
       if (nargs > 2)
+        if (iscellstr (varargin{2}))
+          isfile = cellfun (@(x) any ('.' == x), varargin{2});
+          if (any (isfile(:)) && ! all (isfile(:)))
+            error (strcat ("ollama.query: IMAGE must either contain", ...
+                           " file names or base64_encoded strings."));
+          endif
+        endif
         [images, err] = __images__ (varargin{2});
         if (! isempty (err))
           error ("ollama.query: %s", err);
@@ -1177,6 +1197,7 @@ classdef ollama < handle
     ## @deftypefnx {ollama} {} chat (@var{llm}, @var{prompt}, @var{format})
     ## @deftypefnx {ollama} {} chat (@var{llm}, @{@var{tool_output}@})
     ## @deftypefnx {ollama} {@var{txt} =} chat (@dots{})
+    ## @deftypefnx {ollama} {[@var{txt}, @var{thinking}, @var{toolCalls}] =} chat (@dots{})
     ## @deftypefnx {ollama} {} chat (@var{llm})
     ##
     ## Query a model in ollama server.
@@ -1191,12 +1212,14 @@ classdef ollama < handle
     ## message parsed in the request as @qcode{"role":"user"}.  When no output
     ## argument is requested, @code{chat} prints the response text in the
     ## standard output (command window) with a custom display method so that
-    ## words are not split between lines depending on the terminal size.  If an
-    ## output argument is requested, the text is returned as a character vector
-    ## and nothing gets displayed in the terminal.  In either case, the response
-    ## text is appended to the history chat, which can be displayed with the
-    ## @code{showHistory} method or return as a cell array from
-    ## @qcode{@var{llm}.chatHistory}.  If you want to start a new chat session,
+    ## words are not split between lines depending on the terminal size,
+    ## preceded by the model's thinking when there is any and
+    ## @qcode{muteThinking} is @qcode{false}, or prints the model's tool calls
+    ## in JSON format when it makes any.  In either case, the prompt and the
+    ## response are appended as messages to the chat history, which can be
+    ## displayed with the @code{showHistory} method or returned as a structure
+    ## array from @qcode{@var{llm}.chatHistory}.  If you want to start a new
+    ## chat session,
     ## you can either clear the chat history with the @code{clearHistory} method
     ## or create a new ollama interface object.
     ##
@@ -1209,9 +1232,9 @@ classdef ollama < handle
     ## between base-filename and extension, but it is an invalid character for
     ## base64 encoded strings.  For multiple images, @var{image} must be a cell
     ## array of character vectors, which can contain both multiple filenames and
-    ## mulitple base64 encoded string representations of images.  Any images
-    ## supplied along with a prompt during a chat session are also stored in the
-    ## chat history.
+    ## mulitple base64 encoded string representations of images.  Image files
+    ## are read when @code{chat} is called, and every image is stored base64
+    ## encoded with its prompt in the chat history.
     ##
     ## @code{chat (@var{llm}, @var{tool_output}) syntax may be used to pass the
     ## output results of a single @qcode{toolFunction} object or mulitple
@@ -1232,9 +1255,17 @@ classdef ollama < handle
     ##
     ## @code{@var{txt} = chat (@dots{})} returns the generated text to the
     ## output argument @var{txt} instead of displaying it to the terminal for
-    ## any of the previous syntaxes.  If thinking is enabled, then @var{txt} is
-    ## a @math{2x1} cell array of character vectors with the first element
-    ## containing the final answer and the second element the thinking process.
+    ## any of the previous syntaxes.  @var{txt} is always a character vector,
+    ## whether thinking is enabled or not.
+    ##
+    ## @code{[@var{txt}, @var{thinking}, @var{toolCalls}] = chat (@dots{})}
+    ## also returns the model's thinking in @var{thinking}, a character vector
+    ## which is empty when there is none, and the model's tool calls in
+    ## @var{toolCalls}, a structure array which is empty when the model makes
+    ## none.  @var{toolCalls} can be passed to the @code{evalFunction} method of
+    ## the @qcode{toolFunction} or @qcode{toolRegistry} object assigned to
+    ## @qcode{tools}, whose output is the @var{tool_output} for the next call to
+    ## @code{chat}.
     ##
     ## @code{chat (@var{llm})} does not make a request to the ollama server,
     ## but it sets the @qcode{'mode'} property in the ollama interface object
@@ -1275,32 +1306,6 @@ classdef ollama < handle
       elseif (nargin < 2)
         error ("ollama.chat: too few input arguments.");
       endif
-      ## Initialize new chat or use previous history
-      message = {'', {'', ''}, {''; ''; ''}};
-      if (! isempty (this.chatHistory))
-        message = [this.chatHistory; message];
-      endif
-      ## Validate first input either as "role:user" or as "role:tool"
-      if (nargin > 1)
-        prompt = varargin{1};
-        if (isempty (this.tools))
-          if (isvector (prompt) && ischar (prompt))
-            message(end, 1) = prompt;
-          else
-            error ("ollama.chat: PROMPT must be a character vector.");
-          endif
-        else
-          if (isvector (prompt) && ischar (prompt))
-            message(end, 1) = prompt;
-          elseif (columns (prompt) == 2 && iscellstr (prompt))
-            message{end, 1} = prompt;
-          else
-            error (strcat ("ollama.chat: first input argument must be", ...
-                           " either a character vector or a two-column", ...
-                           " cell array of character vectors."));
-          endif
-        endif
-      endif
       ## A trailing scalar structure specifies an output format schema
       nargs = nargin;
       fmtargs = {};
@@ -1313,33 +1318,37 @@ classdef ollama < handle
         nargs -= 1;
       endif
       ## Validate any images
+      images = {};
       if (nargs > 2)
-        image = varargin{2};
-        if (! ischar (image) && ! iscellstr (image) && ! isvector (image))
-          error (strcat ("ollama.chat: IMAGE must be either a character", ...
-                         " vector or a cell array of character vectors."));
-        endif
-        ## Check for either imageFile or imageBase64 strings
-        if (ischar (image))
-          if (any ('.' == image))
-            message{end, 2}(1) = 'imageFile';
-          else
-            message{end, 2}(1) = 'imageBase64';
-          endif
-          message{end, 2}(2) = image;
-        else  # cellstr
-          fcn = @(x) any ('.' == x);
-          TF = cellfun (fcn, image);
-          for img = 1:numel (TF)
-            if (TF(img))
-              message{end, 2}(img, 1) = 'imageFile';
-            else
-              message{end, 2}(img, 1) = 'imageBase64';
-            endif
-            message{end, 2}(img, 2) = image{img};
-          endfor
+        [images, err] = __images__ (varargin{2});
+        if (! isempty (err))
+          error ("ollama.chat: %s", err);
         endif
       endif
+      ## The new messages: a user prompt, or the outputs of evaluated tools
+      prompt = varargin{1};
+      if (ischar (prompt) && isvector (prompt))
+        newmsg = struct ('role', 'user', 'content', prompt, 'thinking', '', ...
+                         'toolCalls', [], 'images', {images}, 'toolName', '');
+      elseif (isempty (this.tools))
+        error ("ollama.chat: PROMPT must be a character vector.");
+      elseif (iscellstr (prompt) && columns (prompt) == 2 && ! isempty (prompt))
+        if (! isempty (images))
+          error ("ollama.chat: IMAGE cannot be given with tool outputs.");
+        endif
+        newmsg = struct ('role', 'tool', 'content', prompt(:,1), ...
+                         'thinking', '', 'toolCalls', [], 'images', {{}}, ...
+                         'toolName', prompt(:,2));
+      else
+        error (strcat ("ollama.chat: first input argument must be", ...
+                       " either a character vector or a two-column", ...
+                       " cell array of character vectors."));
+      endif
+      ## The request carries every message, tool calls in JSON format
+      message = [this.chatHistory; newmsg];
+      for i = find (! cellfun ('isempty', {message.toolCalls}))
+        message(i).toolCalls = jsonencode (num2cell (message(i).toolCalls));
+      endfor
       ## Get thinking status
       if (islogical (this.thinking))
         if (this.thinking)
@@ -1372,59 +1381,36 @@ classdef ollama < handle
       endif
       ## Decode json output
       this.responseStats = jsondecode (out, 'makeValidName', false);
-      ## Grab tool_calls (if any)
-      tool_calls = '';
-      if (! isempty (this.tools))
-        if (isfield (this.responseStats.message, 'tool_calls'))
-          tool_calls = this.responseStats.message.tool_calls;
-        endif
+      reply = this.responseStats.message;
+      txt = strtrim (reply.content);
+      thinking = '';
+      if (isfield (reply, 'thinking'))
+        thinking = strtrim (reply.thinking);
       endif
-      ## Add response to chat history
-      if (this.thinking || ! isempty (tool_calls))
-        message{end,3}{1} = strtrim (this.responseStats.message.content);
-        if (isfield (this.responseStats.message, 'thinking'))
-          message{end,3}{2} = strtrim (this.responseStats.message.thinking);
-        else
-          message{end,3}{2} = '';
-        endif
-        if (isempty (tool_calls))
-          message{end,3}{3} = '';
-        else
-          message{end,3}{3} = jsonencode (tool_calls);
-        endif
-      else
-        message(end,3) = strtrim (this.responseStats.message.content);
+      toolCalls = [];
+      if (! isempty (this.tools) && isfield (reply, 'tool_calls'))
+        toolCalls = reply.tool_calls;
       endif
-      this.chatHistory = message;
-      ## Return response text
+      ## Add the new messages and the response to the chat history
+      this.chatHistory = [this.chatHistory; newmsg; ...
+                          struct('role', 'assistant', 'content', txt, ...
+                                 'thinking', thinking, ...
+                                 'toolCalls', {toolCalls}, 'images', {{}}, ...
+                                 'toolName', '')];
+      ## Return or print the response
       if (nargout > 0)
-        varargout{1} = message{end,3};
+        varargout = {txt, thinking, toolCalls};
       else
-        if (this.thinking)
-          if (this.muteThinking)
-            disp ("Response:\n");
-            if (isempty (tool_calls))
-              __disp__ (message{end,3}{1});
-            else
-              __json__ (tool_calls);
-            endif
-          else
-            disp ("<thinking>");
-            __disp__ (message{end,3}{2});
-            disp ("</thinking>\n\nResponse:\n");
-            if (isempty (tool_calls))
-              __disp__ (message{end,3}{1});
-            else
-              __json__ (tool_calls);
-            endif
-          endif
+        if (! (isempty (thinking) || this.muteThinking))
+          disp ("<thinking>");
+          __disp__ (thinking);
+          disp ("</thinking>\n");
+        endif
+        disp ("Response:\n");
+        if (isempty (toolCalls))
+          __disp__ (txt);
         else
-          disp ("Response:\n");
-          if (isempty (tool_calls))
-            __disp__ (message{end,3});
-          else
-            __json__ (tool_calls);
-          endif
+          __json__ (toolCalls);
         endif
       endif
     endfunction
@@ -1448,6 +1434,10 @@ classdef ollama < handle
     ## specifies the length of the generated embedding vectors.  @var{dims} must
     ## be a positive integer value, which overrides the default settings of the
     ## embedding model.
+    ##
+    ## In embedding mode, @code{@var{llm}(@var{input})} and
+    ## @code{@var{llm}(@var{input}, @var{dims})} are equivalent to the syntaxes
+    ## above.
     ##
     ## @end deftypefn
     function vectors = embed (this, input, dims = 0)
@@ -1541,31 +1531,30 @@ classdef ollama < handle
     ## Display chat history.
     ##
     ## @code{showHistory (@var{llm})} displays the entire chat history stored in
-    ## the ollama interface object @var{llm}.  The chat history is displayed in
-    ## chronological order alternating between user's requests and the model's
-    ## responses.  For any user's request that contained images, the filenames
-    ## or the number of images (in case of base64 encoded images) are also
-    ## listed below the corresponding request and before the subsequent
-    ## response.
+    ## the ollama interface object @var{llm} in chronological order, one turn
+    ## after another.  A turn is a user's prompt and every message that follows
+    ## it up to the next prompt: the model's responses, any tool calls it made
+    ## and the outputs of the evaluated tools.  The number of images sent with a
+    ## prompt is listed below it, and the model's thinking is shown unless
+    ## @qcode{muteThinking} is @qcode{true}.
     ##
-    ## @code{showHistory (@var{llm}), @qcode{'all'}} is exactly the same as
+    ## @code{showHistory (@var{llm}, @qcode{'all'})} is exactly the same as
     ## @code{showHistory (@var{llm})}.
     ##
-    ## @code{showHistory (@var{llm}), @qcode{'last'}} displays only the last
-    ## user-model interaction of the current chat session.
+    ## @code{showHistory (@var{llm}, @qcode{'last'})} displays only the last
+    ## turn of the current chat session.
     ##
-    ## @code{showHistory (@var{llm}), @qcode{'first'}} displays only the first
-    ## user-model interaction of the current chat session.
+    ## @code{showHistory (@var{llm}, @qcode{'first'})} displays only the first
+    ## turn of the current chat session.
     ##
-    ## @code{showHistory (@var{llm}), @var{idx}} displays the user-model
-    ## interactions specified by @var{idx}, which must be a scalar or a vector
-    ## of integer values indexing the rows of the @math{Nx3} cell array
-    ## comprising the @qcode{chatHistory} property in @var{llm}.
+    ## @code{showHistory (@var{llm}, @var{idx})} displays the turns specified
+    ## by @var{idx}, which must be a positive integer scalar or vector indexing
+    ## the turns of the current chat session.
     ##
     ## @code{showHistory} is explicitly used for displaying the chat history and
     ## does not return any output argument.  If you want to retrieve the chat
-    ## history in a cell array, you can access the @qcode{chatHistory} property
-    ## directly, as in @code{@var{hdata} = @var{llm}.chatHistory}.
+    ## history as a structure array, you can access the @qcode{chatHistory}
+    ## property directly, as in @code{@var{hdata} = @var{llm}.chatHistory}.
     ##
     ## @end deftypefn
     function showHistory (this, idx = 'all')
@@ -1574,70 +1563,60 @@ classdef ollama < handle
         disp ("No chat history to show. Start a chat first.");
         return;
       endif
-      ## Get history length
-      Hidx = rows (H);
+      ## Each turn starts with a user message
+      first = find (strcmp ({H.role}, 'user'));
+      last = [first(2:end) - 1, numel(H)];
+      nturns = numel (first);
       if (strcmp (idx, 'all'))
-        index = [1:Hidx];
+        index = 1:nturns;
       elseif (strcmp (idx, 'first'))
         index = 1;
       elseif (strcmp (idx, 'last'))
-        index = Hidx;
-      elseif (isnumeric (idx) && isvector (idx) && all (diff (idx) == 0) &&
-              all (fix (idx) == idx) && all (idx > 0) && all (idx <= Hidx))
-        index = idx;
+        index = nturns;
+      elseif (isnumeric (idx) && isvector (idx) && all (fix (idx) == idx) &&
+              all (idx > 0) && all (idx <= nturns))
+        index = idx(:)';
       else
         error ("ollama.showHistory: invalid IDX input.");
       endif
-      for idx = index
-        disp ("User prompt:");
-        __disp__ (H{idx,1});
-        if (! isempty (H{idx,2}{1}))
-          img = H{idx,2};
-          TFi = cellfun (@(x)strcmp (x, 'imageFile'), q(:,1));
-          isfile = sum (TFi);
-          isbase = sum (! TFi);
-          temp_s = repmat (" '%s',", 1, isfile)(1:end-1);
-          ss = '';
-          if (isfile)
-            if (isfile > 1)
-              ss = 's';
-            endif
-            fprintf (strcat ("\n User supplied image file%s:", temp_s, "\n"), ...
-                     ss, img{TFi,2});
-          endif
-          if (isbase)
-            if (isbase > 1)
-              ss = 's';
-            endif
-            fprintf ("\n User supplied %d Base64 image%s.\n", ss, isbase);
-          endif
-        endif
-        disp ("Model response:");
-        if (iscell (H{idx,3}))
-          if (this.muteThinking)
-            if (isempty (H{idx,3}{3}))
-              __disp__ (H{idx,3}{1});
-            else
-              __json__ (jsondecode (H{idx,3}{3}, 'makeValidName', false));
-            endif
-          else
-            disp ("<thinking>");
-            __disp__ (H{idx,3}{2});
-            disp ("</thinking>\n\nResponse:\n");
-            if (isempty (H{idx,3}{3}))
-              __disp__ (H{idx,3}{1});
-            else
-              __json__ (jsondecode (H{idx,3}{3}, 'makeValidName', false));
-            endif
-          endif
-        else
-          __disp__ (H{idx,3});
-        endif
+      for t = index
+        for m = H(first(t):last(t))'
+          switch (m.role)
+            case 'user'
+              disp ("User prompt:");
+              __disp__ (m.content);
+              nimg = numel (m.images);
+              if (nimg == 1)
+                disp ("\n User supplied 1 image.");
+              elseif (nimg > 1)
+                printf ("\n User supplied %d images.\n", nimg);
+              endif
+            case 'tool'
+              printf ("Output of tool '%s':\n", m.toolName);
+              __disp__ (m.content);
+            otherwise
+              disp ("Model response:");
+              if (! (isempty (m.thinking) || this.muteThinking))
+                disp ("<thinking>");
+                __disp__ (m.thinking);
+                disp ("</thinking>\n\nResponse:\n");
+              endif
+              if (isempty (m.toolCalls))
+                __disp__ (m.content);
+              else
+                __json__ (m.toolCalls);
+              endif
+          endswitch
+        endfor
       endfor
     endfunction
 
     ## -*- texinfo -*-
     ## @deftypefn  {ollama} {} clearHistory (@var{llm})
+    ## @deftypefnx {ollama} {} clearHistory (@var{llm}, @qcode{'all'})
+    ## @deftypefnx {ollama} {} clearHistory (@var{llm}, @qcode{'last'})
+    ## @deftypefnx {ollama} {} clearHistory (@var{llm}, @qcode{'first'})
+    ## @deftypefnx {ollama} {} clearHistory (@var{llm}, @var{idx})
     ##
     ## Clear chat history.
     ##
@@ -1645,27 +1624,26 @@ classdef ollama < handle
     ## ollama interface object @var{llm}.  Use this method to initialize a new
     ## chat session.
     ##
-    ## @code{clearHistory (@var{llm}), @qcode{'all'}} is exactly the same as
+    ## @code{clearHistory (@var{llm}, @qcode{'all'})} is exactly the same as
     ## @code{clearHistory (@var{llm})}.
     ##
-    ## @code{clearHistory (@var{llm}), @qcode{'last'}} deletes the last
-    ## user-model interaction from the current chat session.  Use this option if
-    ## you want to rephrase or modify the last request without clear the entire
-    ## chat history.
+    ## @code{clearHistory (@var{llm}, @qcode{'last'})} deletes the last turn
+    ## from the current chat session: the last prompt and every message that
+    ## follows it.  Use this option if you want to rephrase or modify the last
+    ## request without clearing the entire chat history.
     ##
-    ## @code{showHistory (@var{llm}), @qcode{'first'}} removes only the first
-    ## user-model interaction from the current chat session.  Use this option if
-    ## you want to discard the initial user-model interaction in order to
-    ## experiment with the model's context size.
+    ## @code{clearHistory (@var{llm}, @qcode{'first'})} deletes only the first
+    ## turn from the current chat session.  Use this option if you want to
+    ## discard the initial user-model interaction in order to experiment with
+    ## the model's context size.
     ##
-    ## @code{showHistory (@var{llm}), @var{idx}} deletes the user-model
-    ## interactions specified by @var{idx}, which must be a scalar or a vector
-    ## of integer values indexing the rows of the @math{Nx3} cell array
-    ## comprising the @qcode{chatHistory} property in @var{llm}.
+    ## @code{clearHistory (@var{llm}, @var{idx})} deletes the turns specified
+    ## by @var{idx}, which must be a positive integer scalar or vector of unique
+    ## values indexing the turns of the current chat session.
     ##
-    ## Note that selectively deleting user-model interactions from the chat
-    ## history also removes any images that may be integrated with the selected
-    ## requests.
+    ## A turn is a user's prompt and every message that follows it up to the
+    ## next prompt, so deleting a turn also deletes any images sent with its
+    ## prompt, and never separates a tool call from the output of its tool.
     ##
     ## @end deftypefn
     function clearHistory (this, idx = 'all')
@@ -1673,23 +1651,28 @@ classdef ollama < handle
       if (isempty (H))
         return;
       endif
-      ## Get history length
-      Hidx = rows (H);
+      ## Each turn starts with a user message
+      first = find (strcmp ({H.role}, 'user'));
+      last = [first(2:end) - 1, numel(H)];
+      nturns = numel (first);
       if (strcmp (idx, 'all'))
-        this.chatHistory = {};
-        return;
+        drop = 1:nturns;
       elseif (strcmp (idx, 'first'))
         drop = 1;
       elseif (strcmp (idx, 'last'))
-        drop = Hidx;
+        drop = nturns;
       elseif (isnumeric (idx) && isvector (idx) && all (fix (idx) == idx) &&
-              all (idx > 0) && all (idx <= Hidx) &&
+              all (idx > 0) && all (idx <= nturns) &&
               numel (unique (idx)) == numel (idx))
         drop = idx;
       else
         error ("ollama.clearHistory: invalid IDX input.");
       endif
-      this.chatHistory(drop,:) = [];
+      keep = true (numel (H), 1);
+      for t = drop(:)'
+        keep(first(t):last(t)) = false;
+      endfor
+      this.chatHistory = H(keep);
     endfunction
 
   endmethods
@@ -1761,12 +1744,14 @@ classdef ollama < handle
               else
                 [varargout{1:nargout}] = query (this, s.subs{:});
               endif
-            else  # chat mode
+            elseif (strcmp (this.mode, 'chat'))
               if (nargout == 0)
                 chat (this, s.subs{:});
               else
-                varargout{1} = chat (this, s.subs{:});
+                [varargout{1:nargout}] = chat (this, s.subs{:});
               endif
+            else  # embed mode
+              varargout{1} = embed (this, s.subs{:});
             endif
             return;
           endif
@@ -2144,10 +2129,6 @@ function [images, err] = __images__ (image)
     return;
   endif
   isfile = cellfun (@(x) any ('.' == x), image(:)');
-  if (any (isfile) && ! all (isfile))
-    err = "IMAGE must either contain file names or base64_encoded strings.";
-    return;
-  endif
   images = image(:)';
   for i = find (isfile)
     fid = fopen (images{i}, 'r');

@@ -77,8 +77,10 @@ vectors with the base64 encoded string(s) of the image(s) to be included in a \
 request.\n\
 @item @qcode{'options'} A scalar structures whose fields with be included as \
 optional model parameters in a request.\n\
-@item @qcode{'message'} An @math{Nx3} cell array containing the message history \
-of a chat session to be used for the subsequent chat request.\n\
+@item @qcode{'message'} A structure array with one element per message of a \
+chat session, in order, and the fields @qcode{role}, @qcode{content}, \
+@qcode{thinking}, @qcode{toolCalls} (in JSON format), @qcode{images} (a cell \
+array of base64 encoded images) and @qcode{toolName}.\n\
 @item @qcode{'systemMessage'} A character vector for setting a custom system \
 message for the model during a request.\n\
 @item @qcode{'think'} A character vector for setting the thinking mode of the \
@@ -488,118 +490,65 @@ at once.\n\
         error ("__ollama__: specify either 'prompt' or 'message'.");
       }
       has_messages = true;
-      // Check parameter value
-      if (! args(p+1).iscell ())
+      // Each element of the structure array is one message of the chat, in
+      // order.  Its fields are character vectors, except 'images', which is a
+      // cell array of base64 encoded images; 'toolCalls' holds the model's
+      // tool calls in JSON format.  Empty fields are not sent.
+      if (! args(p+1).isstruct ())
       {
-        error ("__ollama__: 'message' name must be a cell array.");
+        error ("__ollama__: 'message' must be a structure array.");
       }
-      // Get contents and size
-      Cell msg = args(p+1).cell_value ();
-      if (msg.columns () != 3)
+      octave_map msg = args(p+1).map_value ();
+      const char *fields[] = {"role", "content", "thinking", "toolCalls",
+                              "images", "toolName"};
+      for (const char *field : fields)
       {
-        error ("__ollama__: 'message' cell array must have 3 columns.");
+        if (! msg.isfield (field))
+        {
+          error ("__ollama__: 'message' has no '%s' field.", field);
+        }
       }
-      // Each row contains an input to the model, which can be user prompt or
-      // tool output, a single or multiple images, and the model's previous
-      // response, which can contain content, thinking, and tool calls.
-      //
-      // msg(m,0) -> character vector (cannot be empty) for user prompt or a
-      //             scalar cellstring with a tool's output in json format.
-      // msg(m,1) -> N-by-2 cellstr array (can be empty)
-      //             1st column specifies either "imageFile" or "imageBase64"
-      //             2nd column specifies the image itself
-      // msg(m,2) -> character vector (empty for m == 0) for model's content, a
-      //             2-by-1 cellstr array containing both content and thinking,
-      //             or a 3-by-1 array containing content (empty), thinking (if
-      //             enabled), and a list of tools in json that the model wants
-      //             to use.
-      for (octave_idx_type mrows = 0; mrows < msg.rows (); mrows++)
+      Cell role = msg.contents ("role");
+      Cell content = msg.contents ("content");
+      Cell thinking = msg.contents ("thinking");
+      Cell toolcalls = msg.contents ("toolCalls");
+      Cell images = msg.contents ("images");
+      Cell toolname = msg.contents ("toolName");
+      for (octave_idx_type m = 0; m < msg.numel (); m++)
       {
-        // Get input to model (either user prompt or tool output)
-        string user_prompt = "";
-        string tool_output = "";
-        string tool_name = "";
-        bool user_role = true;
-        if (msg(mrows,0).is_string ())
+        ollama::message message;
+        message["role"] = role(m).string_value ();
+        message["content"] = content(m).string_value ();
+        if (! thinking(m).isempty ())
         {
-          user_prompt = msg(mrows,0).string_value ();
+          message["thinking"] = thinking(m).string_value ();
         }
-        else if (msg(mrows,0).iscellstr ())
+        if (! toolcalls(m).isempty ())
         {
-          Cell tool = msg(mrows,0).cell_value ();
-          for (octave_idx_type irows = 0; irows < tool.rows (); irows++)
+          try
           {
-            tool_output = tool(irows, 0).string_value ();
-            tool_name = tool(irows, 1).string_value ();
-            ollama::message msg_tool("tool", tool_output, "", "", tool_name);
-            messages.push_back (msg_tool);
+            message["tool_calls"] = json::parse (toolcalls(m).string_value ());
           }
-          user_role = false;
-        }
-        else
-        {
-          error ("__ollama__: first column in 'message' contains invalid value.");
-        }
-        // Get any images
-        if (! msg(mrows,1).iscell () || msg(mrows,1).columns () != 2)
-        {
-          error ("__ollama__: second column in 'message' name must be a 2-column cell array.");
-        }
-        Cell img = msg(mrows,1).cell_value ();
-        vector<ollama::image> msg_images;
-        bool has_msg_images = false;
-        for (octave_idx_type irows = 0; irows < img.rows (); irows++)
-        {
-          if (img(irows,0).string_value () == "imageFile")
+          catch (const std::exception& err)
           {
-            ollama::image image = ollama::image::from_file (img(irows,1).string_value ());
-            msg_images.push_back (image);
-            has_msg_images = true;
-          }
-          else if (img(irows,0).string_value () == "imageBase64")
-          {
-            ollama::image image = ollama::image::from_base64_string (img(irows,1).string_value ());
-            msg_images.push_back (image);
-            has_msg_images = true;
+            error ("__ollama__: invalid 'toolCalls' in 'message'.");
           }
         }
-        // If input is a tool output, no images are allowed in the same request.
-        // Images are only valid for user prompt.
-        if (has_msg_images && ! user_role)
+        if (! images(m).isempty ())
         {
-          error ("__ollama__: cannot append images after a tool output in 'message'.");
+          Cell img = images(m).cell_value ();
+          vector<string> msg_images;
+          for (octave_idx_type i = 0; i < img.numel (); i++)
+          {
+            msg_images.push_back (img(i).string_value ());
+          }
+          message["images"] = msg_images;
         }
-        // Create user prompt with images
-        if (has_msg_images)
+        if (! toolname(m).isempty ())
         {
-          ollama::message msg_with_images("user", user_prompt, msg_images);
-          messages.push_back (msg_with_images);
+          message["tool_name"] = toolname(m).string_value ();
         }
-        else // without any images
-        {
-          ollama::message msg_no_images("user", user_prompt);
-          messages.push_back (msg_no_images);
-        }
-        // Get content from previous response (if any)
-        string content = "";
-        string thinking = "";
-        string toolcall = "";
-        if (msg(mrows,2).is_string ())      // content only
-        {
-          content = msg(mrows,2).string_value ();
-        }
-        else if (msg(mrows,2).iscellstr ()) // content + thinking + toolcall
-        {
-          Cell response = msg(mrows,2).cell_value ();
-          content = response(0).string_value ();
-          thinking = response(1).string_value ();
-          toolcall = response(2).string_value ();
-        }
-        if (content.size () > 0 || toolcall.size () > 0)
-        {
-          ollama::message msg_prev_resp("assistant", content, thinking, toolcall, "");
-          messages.push_back (msg_prev_resp);
-        }
+        messages.push_back (message);
       }
     }
     else if (args(p).string_value () == "systemMessage")
