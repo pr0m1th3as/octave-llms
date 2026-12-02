@@ -85,8 +85,8 @@ Everything below is checked against those three lines.
 
 ## Milestone 1 — ground to build on (0.3.0)
 
-Structured output is delivered; see above. Four pieces remain, in this order,
-each resting on the one before. All four ship together in 0.3.0, which breaks
+Structured output is delivered; see above. Five pieces remain, in this order,
+each resting on the one before. All five ship together in 0.3.0, which breaks
 compatibility on purpose.
 
 **A seam under the `ollama` class.** The class's constructor contacts the
@@ -109,6 +109,12 @@ server's own message schema, so user, assistant, tool and system messages are
 all first-class: several tool calls in one turn, results matched to their
 calls, a conversation trimmed or replayed, a transcript saved with one
 `jsonencode`. This is the ground the agents milestone stands on.
+
+**Capabilities known at load.** `loadModel` fetches the model's description
+once and keeps its capabilities in a read-only `capabilities` property;
+assigning `thinking` or `tools` checks that property and never contacts the
+server, and a caller can see before a request whether the model takes images,
+tools or thinking. Loading the model again refreshes it.
 
 **Per-call accounting.** `responseStats` keeps the most recent response, and
 `showStats` is unchanged. A read-only `usage` table adds one row per request:
