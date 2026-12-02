@@ -15,10 +15,298 @@
 ## You should have received a copy of the GNU General Public License along with
 ## this program; if not, see <http://www.gnu.org/licenses/>.
 
-## The ollama class contacts the server in its constructor, so an object cannot
-## be built without one and only the two branches that raise before that call
-## are reachable offline.  Everything else in the class is exercised against a
-## live server.
+## Requests go to the function 'ollama_stub' through the constructor's hidden
+## '__transport__' option.
+%!function [out, err] = ollama_stub (varargin)
+%!  ## Stands in for __ollama__.  Replies were recorded from Ollama 0.33.2,
+%!  ## without the token 'context' of query replies; the models 'tiny',
+%!  ## 'broken' and 'missing', the server at port 1, and the replies to
+%!  ## 'Report the request.' and 'Fail.' are invented to reach other branches.
+%!  out = '';
+%!  err = false;
+%!  idx = 3:2:numel (varargin);
+%!  names = varargin(idx);
+%!  arg = @(name) varargin{idx(strcmp (names, name)) + 1};
+%!  if (strcmp (arg ('serverURL'), 'http://127.0.0.1:1'))
+%!    out = 'connection refused';
+%!    err = true;
+%!    return;
+%!  endif
+%!  switch (varargin{1})
+%!    case 'listModels'
+%!      out = {'qwen3.8:27b-q4_K_M'; 'gpt-oss:20b'; 'qwen3-embedding:latest'};
+%!    case 'modelInfo'
+%!      switch (varargin{2})
+%!        case 'qwen3.8:27b-q4_K_M'
+%!          out = '{"capabilities":["completion","vision","tools","thinking"]}';
+%!        case 'qwen3-embedding:latest'
+%!          out = '{"capabilities":["tools","embedding"]}';
+%!        case {'tiny:latest', 'broken:latest'}
+%!          out = '{"capabilities":["completion"]}';
+%!        otherwise
+%!          err = true;
+%!      endswitch
+%!    case 'loadModel'
+%!      err = strcmp (varargin{2}, 'broken:latest');
+%!    case 'model'
+%!      if (any (strcmp (names, 'prompt')))
+%!        key = arg ('prompt');
+%!      elseif (any (strcmp (names, 'message')))
+%!        msg = arg ('message');
+%!        key = msg{end,1};
+%!        if (iscell (key))
+%!          key = ['tool:', key{end,2}];
+%!        endif
+%!      else
+%!        key = strjoin (arg ('input'), '|');
+%!      endif
+%!      switch (key)
+%!        case 'Name the capital of France in one word.'
+%!          if (strcmp (arg ('think'), 'false'))
+%!            out = ['{"model":"qwen3.8:27b-q4_K_M","created_at":', ...
+%!                   '"2026-12-02T09:13:34.221950046Z","response":"Paris",', ...
+%!                   '"done":true,"done_reason":"stop","total_duration":', ...
+%!                   '391395992,"load_duration":477922,', ...
+%!                   '"prompt_eval_count":21,"prompt_eval_duration":', ...
+%!                   '309163000,"eval_count":2,"eval_duration":80294000}'];
+%!          else
+%!            out = ['{"model":"qwen3.8:27b-q4_K_M","created_at":', ...
+%!                   '"2026-12-02T09:13:36.058779061Z","response":"Paris",', ...
+%!                   '"thinking":"The user asks for the capital of France ', ...
+%!                   'in one word. The answer is Paris.","done":true,', ...
+%!                   '"done_reason":"stop","total_duration":1825931225,', ...
+%!                   '"load_duration":455304,"prompt_eval_count":19,', ...
+%!                   '"prompt_eval_duration":129239000,"eval_count":22,', ...
+%!                   '"eval_duration":1695001000}'];
+%!          endif
+%!        case 'Name the capital of Greece in one word.'
+%!          out = ['{"model":"qwen3.8:27b-q4_K_M","created_at":', ...
+%!                 '"2026-12-02T09:13:36.628929642Z","message":{"role":', ...
+%!                 '"assistant","content":"Athens"},"done":true,', ...
+%!                 '"done_reason":"stop","total_duration":558713330,', ...
+%!                 '"load_duration":523896,"prompt_eval_count":21,', ...
+%!                 '"prompt_eval_duration":313032000,"eval_count":3,', ...
+%!                 '"eval_duration":170537000}'];
+%!        case 'And of Italy?'
+%!          out = ['{"model":"qwen3.8:27b-q4_K_M","created_at":', ...
+%!                 '"2026-12-02T09:13:39.814011717Z","message":{"role":', ...
+%!                 '"assistant","content":"Rome","thinking":"The user is ', ...
+%!                 'asking for the capital of Italy, following the same ', ...
+%!                 'format as the previous question (one word). The ', ...
+%!                 'capital of Italy is Rome."},"done":true,"done_reason":', ...
+%!                 '"stop","total_duration":3175274472,"load_duration":', ...
+%!                 '473347,"prompt_eval_count":39,"prompt_eval_duration":', ...
+%!                 '286679000,"eval_count":35,"eval_duration":2886936000}'];
+%!        case 'Use the add2 tool to add 2 and 3.'
+%!          out = ['{"model":"qwen3.8:27b-q4_K_M","created_at":', ...
+%!                 '"2026-12-02T09:13:43.253653187Z","message":{"role":', ...
+%!                 '"assistant","content":"","tool_calls":[{"id":', ...
+%!                 '"call_wkiloqje","function":{"index":0,"name":"add2",', ...
+%!                 '"arguments":{"a":2,"b":3}}}]},"done":true,', ...
+%!                 '"done_reason":"stop","total_duration":3417943310,', ...
+%!                 '"load_duration":573866,"prompt_eval_count":309,', ...
+%!                 '"prompt_eval_duration":464605000,"eval_count":36,', ...
+%!                 '"eval_duration":2859495000}'];
+%!        case 'tool:add2'
+%!          out = ['{"model":"qwen3.8:27b-q4_K_M","created_at":', ...
+%!                 '"2026-12-02T09:13:44.303399965Z","message":{"role":', ...
+%!                 '"assistant","content":"2 + 3 = **5**"},"done":true,', ...
+%!                 '"done_reason":"stop","total_duration":1044356582,', ...
+%!                 '"load_duration":634815,"prompt_eval_count":368,', ...
+%!                 '"prompt_eval_duration":381739000,"eval_count":9,', ...
+%!                 '"eval_duration":659044000}'];
+%!        case 'Octave'
+%!          out = ['{"model":"qwen3-embedding:latest","embeddings":', ...
+%!                 '[[0.48472503,-0.7653265,0.34841987,-0.24066699]],', ...
+%!                 '"total_duration":31028287,"load_duration":394589,', ...
+%!                 '"prompt_eval_count":3}'];
+%!        case 'Octave|MATLAB'
+%!          out = ['{"model":"qwen3-embedding:latest","embeddings":', ...
+%!                 '[[0.49061587,-0.76204085,0.34670725,-0.24162741],', ...
+%!                 '[0.7983767,-0.02404213,-0.3696499,-0.47473744]],', ...
+%!                 '"total_duration":43870261,"load_duration":540257,', ...
+%!                 '"prompt_eval_count":6}'];
+%!        case 'Report the request.'
+%!          txt = sprintf ('think=%s system=%s options=%s', arg ('think'), ...
+%!                         arg ('systemMessage'), jsonencode (arg ('options')));
+%!          out = jsonencode (struct ('response', txt, 'message', ...
+%!                                    struct ('role', 'assistant', ...
+%!                                            'content', txt)));
+%!        case 'Fail.'
+%!          out = 'model failed';
+%!          err = true;
+%!        otherwise
+%!          out = ['unexpected request: ', key];
+%!          err = true;
+%!      endswitch
+%!  endswitch
+%!endfunction
+
+## ollama
+%!test
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%! assert_equal (A.serverURL, 'http://localhost:11434');
+%! assert_equal (A.availableModels, ...
+%!               {'qwen3.8:27b-q4_K_M'; 'gpt-oss:20b'; ...
+%!                'qwen3-embedding:latest'});
+%! assert_equal (A.activeModel, '');
+%! assert_equal (A.mode, 'query');
+%!test
+%! A = ollama ('http://host:11434', 'qwen3.8:27b-q4_K_M', 'chat', ...
+%!             '__transport__', @ollama_stub);
+%! assert_equal (A.serverURL, 'http://host:11434');
+%! assert_equal (A.activeModel, 'qwen3.8:27b-q4_K_M');
+%! assert_equal (A.mode, 'chat');
+%! assert_equal (A.thinking, true);
+%!test
+%! A = ollama ([], 'tiny:latest', 'query', '__transport__', @ollama_stub);
+%! assert_equal (A.thinking, false);
+%!test
+%! A = ollama ([], 'qwen3-embedding:latest', 'query', ...
+%!             '__transport__', @ollama_stub);
+%! assert_equal (A.mode, 'embed');
+%! assert_equal (A.thinking, []);
 %!error<ollama: unsupported mode option 'bogus'.> ollama ('http://127.0.0.1:1', '', 'bogus')
 %!error<ollama: invalid serverURL input.> ollama (42)
 %!error<ollama: invalid serverURL input.> ollama ({'http://127.0.0.1:1'})
+%!error<ollama: function called with too many inputs> ollama ([], '', 'query', 1)
+%!error<ollama: function called with too many inputs> ...
+%! ollama ([], '', 'query', '__transport__', 'ollama_stub')
+%!error<ollama: server is inaccessible at http://127.0.0.1:1.> ...
+%! ollama ('http://127.0.0.1:1', '', 'query', '__transport__', @ollama_stub)
+%!error<ollama: 'qwen3.8:27b-q4_K_M' is not an embedding model.> ...
+%! ollama ([], 'qwen3.8:27b-q4_K_M', 'embed', '__transport__', @ollama_stub)
+%!error<ollama: model 'broken:latest' is not available.> ...
+%! ollama ([], 'broken:latest', 'query', '__transport__', @ollama_stub)
+%!error<ollama: could not get MODEL info for 'missing:latest'> ...
+%! ollama ([], 'missing:latest', 'query', '__transport__', @ollama_stub)
+
+## loadModel
+%!test
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%! loadModel (A, 'qwen3.8:27b-q4_K_M');
+%! assert_equal (A.activeModel, 'qwen3.8:27b-q4_K_M');
+%! assert_equal (A.thinking, true);
+%! loadModel (A, 3);
+%! assert_equal (A.activeModel, 'qwen3-embedding:latest');
+%! assert_equal (A.mode, 'embed');
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'query', ...
+%!             '__transport__', @ollama_stub);
+%! A.activeModel = 'tiny:latest';
+%! assert_equal (A.activeModel, 'tiny:latest');
+%! assert_equal (A.thinking, false);
+%!shared A
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%!error<ollama.loadModel: index must be an integer value.> loadModel (A, 1.5)
+%!error<ollama.loadModel: index to 'availableModels' property is out of range.> ...
+%! loadModel (A, 4)
+%!error<ollama.loadModel: MODEL must be a character vector or an index to 'availableModels'.> ...
+%! loadModel (A, {})
+%!error<ollama.loadModel: MODEL could not be loaded.> loadModel (A, 'broken:latest')
+%!error<ollama: could not get MODEL info for 'missing:latest'> ...
+%! loadModel (A, 'missing:latest')
+
+## query
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'query', ...
+%!             '__transport__', @ollama_stub);
+%! A.thinking = false;
+%! assert_equal (query (A, 'Name the capital of France in one word.'), 'Paris');
+%! assert_equal (A.responseStats.eval_count, 2);
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'query', ...
+%!             '__transport__', @ollama_stub);
+%! A.thinking = false;
+%! A.systemMessage = 'Be brief.';
+%! setOptions (A, 'seed', 1);
+%! assert_equal (query (A, 'Report the request.'), ...
+%!               'think=false system=Be brief. options={"seed":1}');
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'query', ...
+%!             '__transport__', @ollama_stub);
+%! A.thinking = false;
+%! txt = evalc ("query (A, 'Name the capital of France in one word.')");
+%! assert_equal (txt, sprintf ("Response:\n\nParis\n"));
+%!shared A
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'query', ...
+%!             '__transport__', @ollama_stub);
+%! A.thinking = false;
+%!error<ollama.query: too few input arguments.> txt = query (A)
+%!error<ollama.query: PROMPT must be a character vector.> query (A, 5)
+%!error<ollama.query: model failed> query (A, 'Fail.')
+%!error<ollama.query: no model has been loaded yet.> ...
+%! query (ollama ([], '', 'query', '__transport__', @ollama_stub), 'Fail.')
+
+## chat
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.thinking = false;
+%! assert_equal (chat (A, 'Name the capital of Greece in one word.'), 'Athens');
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.thinking = false;
+%! A.systemMessage = 'Be brief.';
+%! assert_equal (chat (A, 'Report the request.'), ...
+%!               'think=false system=Be brief. options={}');
+%!xtest
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.thinking = false;
+%! txt = evalc ("chat (A, 'Name the capital of Greece in one word.')");
+%! assert_equal (txt, sprintf ("Response:\n\nAthens\n"));
+%!shared A
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.thinking = false;
+%!error<ollama.chat: too few input arguments.> txt = chat (A)
+%!error<ollama.chat: PROMPT must be a character vector.> chat (A, 5)
+%!error<ollama.chat: model failed> chat (A, 'Fail.')
+%!error<ollama.chat: no model has been loaded yet.> ...
+%! chat (ollama ([], '', 'chat', '__transport__', @ollama_stub), 'Fail.')
+
+## embed
+%!test
+%! E = ollama ([], 'qwen3-embedding:latest', 'embed', ...
+%!             '__transport__', @ollama_stub);
+%! assert_equal (embed (E, 'Octave', 4), ...
+%!               [0.48472503, -0.7653265, 0.34841987, -0.24066699]);
+%! assert_equal (embed (E, {'Octave', 'MATLAB'}, 4), ...
+%!               [0.49061587, -0.76204085, 0.34670725, -0.24162741; ...
+%!                0.7983767, -0.02404213, -0.3696499, -0.47473744]);
+%!shared E
+%! E = ollama ([], 'qwen3-embedding:latest', 'embed', ...
+%!             '__transport__', @ollama_stub);
+%!error<ollama.embed: INPUT cannot be empty.> embed (E, '')
+%!error<ollama.embed: INPUT must be a non-empty character vector or a cell array of non-empty character vectors.> ...
+%! embed (E, {'Octave', ''})
+%!error<ollama.embed: DIMS must be a nonnegative integer scalar value.> ...
+%! embed (E, 'Octave', -1)
+%!error<ollama.embed: model failed> embed (E, 'Fail.')
+%!error<ollama.embed: no model has been loaded yet.> ...
+%! embed (ollama ([], '', 'embed', '__transport__', @ollama_stub), 'Octave')
+%!error<ollama.embed: active model has no embedding capabilities.> ...
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'query', ...
+%!             '__transport__', @ollama_stub);
+%! embed (A, 'Octave');
+
+## thinking and tools
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! A.thinking = false;
+%! assert_equal (A.thinking, false);
+%! t = toolFunction ('add2', 'Add two numbers.', @(a, b) a + b);
+%! A.tools = t;
+%! assert_equal (class (A.tools), 'toolFunction');
+%!shared t
+%! t = toolFunction ('add2', 'Add two numbers.', @(a, b) a + b);
+%!error<ollama.subsasgn: currently active model does not support 'thinking'> ...
+%! A = ollama ([], 'tiny:latest', 'query', '__transport__', @ollama_stub);
+%! A.thinking = true;
+%!error<ollama.subsasgn: currently active model does not support 'tools'> ...
+%! A = ollama ([], 'tiny:latest', 'query', '__transport__', @ollama_stub);
+%! A.tools = t;
+%!error<ollama.subsasgn: cannot assign 'thinking' without an active model.> ...
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%! A.thinking = true;
+%!error<ollama.subsasgn: cannot assign 'tools' without an active model.> ...
+%! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
+%! A.tools = t;
