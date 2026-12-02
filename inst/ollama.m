@@ -1007,6 +1007,7 @@ classdef ollama < handle
     ## @deftypefnx {ollama} {} query (@var{llm}, @var{prompt}, @var{format})
     ## @deftypefnx {ollama} {} query (@var{llm}, @var{prompt}, @var{image}, @var{format})
     ## @deftypefnx {ollama} {@var{txt} =} query (@dots{})
+    ## @deftypefnx {ollama} {[@var{txt}, @var{thinking}] =} query (@dots{})
     ## @deftypefnx {ollama} {} query (@var{llm})
     ##
     ## Query a model in ollama server.
@@ -1017,9 +1018,9 @@ classdef ollama < handle
     ## @var{prompt}, which must be a character vector.  When no output argument
     ## is requested, @code{query} prints the response text in the standard
     ## output (command window) with a custom display method so that words are
-    ## not split between lines depending on the terminal size.  If an output
-    ## argument is requested, the text is returned as a character vector and
-    ## nothing gets displayed in the terminal.
+    ## not split between lines depending on the terminal size, preceded by the
+    ## model's thinking when there is any and @qcode{muteThinking} is
+    ## @qcode{false}.
     ##
     ## @code{query (@var{llm}, @var{prompt}, @var{image})} also specifies an
     ## image or multiple images to be passed to the model along with the user's
@@ -1031,6 +1032,7 @@ classdef ollama < handle
     ## base64 encoded strings.  For multiple images, @var{image} must be a cell
     ## array of character vectors explicitly containing either multiple
     ## filenames or mulitple base64 encoded string representations of images.
+    ## Image files are read and base64 encoded when @code{query} is called.
     ##
     ## @code{query (@var{llm}, @var{prompt}, @var{format})} also specifies a
     ## schema constraining the model's response to the structure it describes.
@@ -1053,7 +1055,12 @@ classdef ollama < handle
     ##
     ## @code{@var{txt} = query (@dots{})} returns the generated text to the
     ## output argument @var{txt} instead of displaying it to the terminal for
-    ## any of the previous syntaxes.
+    ## any of the previous syntaxes.  @var{txt} is always a character vector,
+    ## whether thinking is enabled or not.
+    ##
+    ## @code{[@var{txt}, @var{thinking}] = query (@dots{})} also returns the
+    ## model's thinking in @var{thinking}, a character vector which is empty
+    ## when thinking is disabled or the model returned none.
     ##
     ## @code{query (@var{llm})} does not make a request to the ollama server,
     ## but it sets the @qcode{'mode'} property in the ollama interface object
@@ -1114,31 +1121,11 @@ classdef ollama < handle
       endif
       ## Validate any images
       if (nargs > 2)
-        image = varargin{2};
-        if (! ischar (image) && ! iscellstr (image) && ! isvector (image))
-          error (strcat ("ollama.query: IMAGE must be either a character", ...
-                         " vector or a cell array of character vectors."));
+        [images, err] = __images__ (varargin{2});
+        if (! isempty (err))
+          error ("ollama.query: %s", err);
         endif
-        ## Check for either imageFile or imageBase64 strings
-        if (ischar (image))
-          if (any ('.' == image))
-            type = 'imageFile';
-          else
-            type = 'imageBase64';
-          endif
-        else  # cellstr
-          fcn = @(x) any ('.' == x);
-          TF = cellfun (fcn, image);
-          if (all (TF))
-            type = 'imageFile';
-          elseif (! any (TF))
-            type = 'imageBase64';
-          else
-            error (strcat ("ollama.query: IMAGE must either contain", ...
-                           " file names or base64_encoded strings."));
-          endif
-        endif
-        args = [args, {type, image}];
+        args = [args, {'imageBase64', images}];
       endif
       ## Append output format schema (if any)
       args = [args, fmtargs];
@@ -1165,31 +1152,22 @@ classdef ollama < handle
       endif
       ## Decode json output
       this.responseStats = jsondecode (out);
-      ## Get output
-      if (this.thinking)
-        out = {strtrim(this.responseStats.response); ...
-               strtrim(this.responseStats.thinking)};
-      else
-        out = strtrim (this.responseStats.response);
+      txt = strtrim (this.responseStats.response);
+      thinking = '';
+      if (isfield (this.responseStats, 'thinking'))
+        thinking = strtrim (this.responseStats.thinking);
       endif
-      ## Return response text
+      ## Return or print the response text
       if (nargout > 0)
-        varargout{1} = out;
+        varargout = {txt, thinking};
       else
-        if (this.thinking)
-          if (this.muteThinking)
-            disp ("Response:\n");
-            __disp__ (out{1});
-          else
-            disp ("<thinking>");
-            __disp__ (out{2});
-            disp ("</thinking>\n\nResponse:\n");
-            __disp__ (out{1});
-          endif
-        else
-          disp ("Response:\n");
-          __disp__ (out);
+        if (! (isempty (thinking) || this.muteThinking))
+          disp ("<thinking>");
+          __disp__ (thinking);
+          disp ("</thinking>\n");
         endif
+        disp ("Response:\n");
+        __disp__ (txt);
       endif
     endfunction
 
@@ -1781,7 +1759,7 @@ classdef ollama < handle
               if (nargout == 0)
                 query (this, s.subs{:});
               else
-                varargout{1} = query (this, s.subs{:});
+                [varargout{1:nargout}] = query (this, s.subs{:});
               endif
             else  # chat mode
               if (nargout == 0)
@@ -2151,4 +2129,34 @@ function [schema, err] = __schema__ (fmt)
     return;
   endif
   schema = jsonencode (fmt);
+endfunction
+
+## Private function for validating images and returning each of them as a
+## base64 encoded string, reading any image file
+function [images, err] = __images__ (image)
+  images = {};
+  err = '';
+  if (ischar (image) && isrow (image))
+    image = {image};
+  elseif (! (iscellstr (image) && ! isempty (image)))
+    err = strcat ("IMAGE must be either a character vector or a cell", ...
+                  " array of character vectors.");
+    return;
+  endif
+  isfile = cellfun (@(x) any ('.' == x), image(:)');
+  if (any (isfile) && ! all (isfile))
+    err = "IMAGE must either contain file names or base64_encoded strings.";
+    return;
+  endif
+  images = image(:)';
+  for i = find (isfile)
+    fid = fopen (images{i}, 'r');
+    if (fid < 0)
+      err = sprintf ("cannot read image file '%s'.", images{i});
+      return;
+    endif
+    bytes = fread (fid, Inf, 'uint8=>uint8')';
+    fclose (fid);
+    images{i} = matlab.net.base64encode (bytes);
+  endfor
 endfunction
