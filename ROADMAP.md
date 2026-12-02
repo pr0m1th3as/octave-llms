@@ -21,9 +21,9 @@ the roadmap treats it that way.
 
 ## Where the package stands
 
-The package requires GNU Octave 11.1 or later and `datatypes` 1.3.3 or later,
-raised in 0.2.0 from 9.1 and 1.1.6. That puts it on the same base as
-`datatypes` and `statistics`, which matters for milestone 2 below.
+The package requires GNU Octave 11.1 or later and `datatypes` 1.6.3 or later,
+the newest release and the one CI tests against. That puts it on the same base
+as `datatypes` and `statistics`, which matters for milestone 2 below.
 
 Version 0.2.0 provides an `ollama` handle class with fifteen public methods and
 fourteen properties, covering the server-management endpoints, single-turn
