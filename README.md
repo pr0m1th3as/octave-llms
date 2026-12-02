@@ -36,9 +36,9 @@ package_texi2html ("llms")
 ## 3. Where it is going
 
 [`ROADMAP.md`](ROADMAP.md) sets out what is planned and why, ordered by what
-unblocks what: self-tests and structured output first, then the semantic
-analysis stack over the `statistics` package, then the agent framework, and
-finally the two composed into local models fluent enough in Octave to be useful.
+unblocks what: the semantic analysis stack over the `statistics` package, then
+the agent framework, and finally the two composed into local models fluent
+enough in Octave to be useful.
 It is equally explicit about what is out of scope — no training, no hosted APIs,
 no reimplementation of `statistics` — each with the reason it was ruled out.
 
@@ -68,13 +68,14 @@ A =
               activeModel: ''
               readTimeout: 300 (sec)
              writeTimeout: 300 (sec)
+            systemMessage: 'default'
                   options: default
 
-    There are 4 available models on this server.
+    There are 3 available models on this server.
     Use 'listModels' and 'listRunningModels' methods for more information.
     Use 'loadModel' to set an active model for inference.
 ```
-or remotelly
+or remotely
 ```
 >> A = ollama ("http://192.168.5.18:11434")
 A =
@@ -84,9 +85,10 @@ A =
               activeModel: ''
               readTimeout: 300 (sec)
              writeTimeout: 300 (sec)
+            systemMessage: 'default'
                   options: default
 
-    There are 2 available models on this server.
+    There are 3 available models on this server.
     Use 'listModels' and 'listRunningModels' methods for more information.
     Use 'loadModel' to set an active model for inference.
 ```
@@ -94,22 +96,24 @@ See available models with the `listModels` method.
 ```
 >> listModels (A)
 The following models are available in the ollama server:
-  2x1 cell array
+  3x1 cell array
 
-    {'llava:7b'     }
-    {'gemma3:latest'}
+    {'qwen3.8:27b-q4_K_M'    }
+    {'gpt-oss:20b'           }
+    {'qwen3-embedding:latest'}
 ```
 You can also list the available models in a table
 ```
 >> listModels (A, 'table')
 The following models are available in the ollama server:
-  2x5 table
+  3x5 table
 
-                       family       format     parameter    quantization       size
-                     __________    ________    _________    ____________    ___________
+                                family        format     parameter    quantization       size
+                              ___________    ________    _________    ____________    ___________
 
-    llava:7b         {'llama' }    {'gguf'}    {'7B'   }    {'Q4_0'    }    4.73336e+09
-    gemma3:latest    {'gemma3'}    {'gguf'}    {'4.3B' }    {'Q4_K_M'  }     3.3388e+09
+    qwen3.8:27b-q4_K_M        {'qwen35' }    {'gguf'}    {'27.3B'}    {'Q4_K_M'  }    1.77419e+10
+    gpt-oss:20b               {'gpt-oss'}    {'gguf'}    {'20.9B'}    {'MXFP4'   }    1.37934e+10
+    qwen3-embedding:latest    {'qwen3'  }    {'gguf'}    {'7.6B' }    {'Q4_K_M'  }    4.67681e+09
 ```
 Set or remove custom options to be parsed to the model for inference.
 ```
@@ -122,9 +126,10 @@ A =
               activeModel: ''
               readTimeout: 300 (sec)
              writeTimeout: 300 (sec)
+            systemMessage: 'default'
                   options: custom
 
-    There are 2 available models on this server.
+    There are 3 available models on this server.
     Use 'listModels' and 'listRunningModels' methods for more information.
     Use 'loadModel' to set an active model for inference.
 >> setOptions (A, 'num_ctx', [])
@@ -136,16 +141,16 @@ A =
               activeModel: ''
               readTimeout: 300 (sec)
              writeTimeout: 300 (sec)
+            systemMessage: 'default'
                   options: default
 
-    There are 2 available models on this server.
+    There are 3 available models on this server.
     Use 'listModels' and 'listRunningModels' methods for more information.
     Use 'loadModel' to set an active model for inference.
->>
 ```
 If you need another model, you can ask your ollama server to download it directly from the Ollama library with:
 ```
->> pullModel (A, 'deepseek-coder:6.7b')
+>> pullModel (A, 'smollm2:135m')
 >> A
 A =
 
@@ -154,154 +159,152 @@ A =
               activeModel: ''
               readTimeout: 300 (sec)
              writeTimeout: 300 (sec)
+            systemMessage: 'default'
                   options: default
 
-    There are 3 available models on this server.
+    There are 4 available models on this server.
     Use 'listModels' and 'listRunningModels' methods for more information.
     Use 'loadModel' to set an active model for inference.
 >> listModels (A, 'table')
 The following models are available in the ollama server:
-  3x5 table
+  4x5 table
 
-                             family       format     parameter    quantization       size
-                           __________    ________    _________    ____________    ___________
+                                family        format      parameter     quantization       size
+                              ___________    ________    ___________    ____________    ___________
 
-    deepseek-coder:6.7b    {'llama' }    {'gguf'}    {'7B'   }    {'Q4_0'    }    3.82783e+09
-    llava:7b               {'llama' }    {'gguf'}    {'7B'   }    {'Q4_0'    }    4.73336e+09
-    gemma3:latest          {'gemma3'}    {'gguf'}    {'4.3B' }    {'Q4_K_M'  }     3.3388e+09
+    smollm2:135m              {'llama'  }    {'gguf'}    {'134.52M'}    {'F16'     }    2.70899e+08
+    qwen3.8:27b-q4_K_M        {'qwen35' }    {'gguf'}    {'27.3B'  }    {'Q4_K_M'  }    1.77419e+10
+    gpt-oss:20b               {'gpt-oss'}    {'gguf'}    {'20.9B'  }    {'MXFP4'   }    1.37934e+10
+    qwen3-embedding:latest    {'qwen3'  }    {'gguf'}    {'7.6B'   }    {'Q4_K_M'  }    4.67681e+09
 ```
-Set an active model before starting inference (either by name or by linear index) either by directly setting the parameter or with the `loadModel` method.
+Set an active model before starting inference (either by name or by linear index) either by directly setting the parameter or with the `loadModel` method.  Loading a model reads its capabilities from the server, and turns thinking on for a model that can think.
 ```
->> A.activeModel = 'deepseek-coder:6.7b'
+>> A.activeModel = 'gpt-oss:20b'
 A =
 
   ollama interface in 'query' mode connected at: http://192.168.5.18:11434
 
-              activeModel: 'deepseek-coder:6.7b'
+              activeModel: 'gpt-oss:20b'
+             capabilities: completion, tools, thinking
+                 thinking: true
               readTimeout: 300 (sec)
              writeTimeout: 300 (sec)
+            systemMessage: 'default'
                   options: default
 
-    There are 3 available models on this server.
+    There are 4 available models on this server.
     Use 'listModels' and 'listRunningModels' methods for more information.
 
->> loadModel (A, 1)
+>> loadModel (A, 3)
 >> A
 A =
 
   ollama interface in 'query' mode connected at: http://192.168.5.18:11434
 
-              activeModel: 'deepseek-coder:6.7b'
+              activeModel: 'gpt-oss:20b'
+             capabilities: completion, tools, thinking
+                 thinking: true
               readTimeout: 300 (sec)
              writeTimeout: 300 (sec)
+            systemMessage: 'default'
                   options: default
 
-    There are 3 available models on this server.
+    There are 4 available models on this server.
     Use 'listModels' and 'listRunningModels' methods for more information.
 ```
 Start inference in `query` mode:
-```
->> txt = query (A, "Write a GNU Octave function to calculate the center of a circle from 3 points along its perimeter.")
-txt = Sure, here is an example of how you can do this in GNU Octave. This function takes three points (x1, y1), (x2, y2)
-and (x3, y3) as input parameters and returns the center of the circle as (xc, yc).
+````
+>> txt = query (A, "Write a GNU Octave function to calculate the center of a circle from 3 points along its perimeter. Reply with the code only.")
+txt = ```octave
+function [cx, cy] = circle_center(p1, p2, p3)
+  % circle_center - Calculate the center of a circle given three perimeter points.
+  %
+  %   [cx, cy] = circle_center(p1, p2, p3)
+  %
+  %   Input:
+  %     p1, p2, p3 - 1x2 vectors [x y] of three distinct non‑collinear points.
+  %
+  %   Output:
+  %     cx, cy     - coordinates of the circle's center. Returns NaN if the
+  %                  points are collinear or invalid.
+  %
+  %   Example:
+  %     [cx, cy] = circle_center([0 0], [1 0], [0 1]);  % returns [0.5 0.5]
 
-'''octave
-function [xc, yc] = find_circle(x1,y1, x2,y2, x3,y3)
-    A = 2*(x2 - x1);
-    B = 2*(y2 - y1);
-    C = (x2^2 + y2^2) - (x1^2 + y1^2);
+  % Validate input
+  if numel(p1) ~= 2 || numel(p2) ~= 2 || numel(p3) ~= 2
+    error('Each input point must be a 1x2 vector [x y].');
+  endif
 
-    D = 2*(x3 - x2);
-    E = 2*(y3 - y2);
-    F = (x3^2 + y3^2) - (x2^2 + y2^2);
+  x1 = p1(1); y1 = p1(2);
+  x2 = p2(1); y2 = p2(2);
+  x3 = p3(1); y3 = p3(2);
 
-    xc = (C*E - B*F)/(A*E - B*D);
-    yc = (C*D - A*F)/(B*D - A*E);
+  % Construct linear system A * [xc; yc] = b
+  A = [ 2*(x2 - x1),  2*(y2 - y1);
+        2*(x3 - x1),  2*(y3 - y1) ];
+
+  b = [ x2^2 - x1^2 + y2^2 - y1^2;
+        x3^2 - x1^2 + y3^2 - y1^2 ];
+
+  % Check for singular matrix (collinear points)
+  if abs(det(A)) < eps
+    cx = NaN;
+    cy = NaN;
+    return;
+  endif
+
+  % Solve for center
+  center = A \ b;
+  cx = center(1);
+  cy = center(2);
 endfunction
-'''
-Please note that the above function assumes that points are on a circle and the inputs are in clockwise order. If the
-points were given in counter-clockwise order, you would need to reverse the input sequence before using this function.
-
-Also, it assumes that the three points do not lie on a straight line which can be true for some specific cases of non-
-uniform distribution. If they do, then we cannot find circle center from these three points. In such case, we will
-have to use different approach.
 ```
-**Note** that I didn't bother verifying the code produced by `deepseek-coder`. :)
+````
+`txt` holds the answer alone; a model that thinks also returns its thinking with `[txt, thinking] = query (...)`.  **Note** that `gpt-oss` got this one right: `circle_center ([0 0], [1 0], [0 1])` returns `0.5` and `0.5`.
 
-Or choose another model
+Or choose another model and start a conversation in `chat` mode:
 ```
->> loadModel (A, 'llava:7b')
+>> loadModel (A, 'qwen3.8:27b-q4_K_M')
+>> txt = chat (A, "Why is the sky blue? Answer in two sentences.")
+txt = Sunlight contains all colors, but when it enters Earth's atmosphere, the shorter blue wavelengths scatter off nitrogen and oxygen molecules far more strongly than the longer red and orange wavelengths (a process called Rayleigh scattering). This scattered blue light reaches our eyes from every direction, making the sky appear blue.
+>> chat (A, "Can you explain a bit more about the relation of wavelength and scattering, in three sentences?")
+Response:
+
+In Rayleigh scattering, the intensity of scattered light is inversely
+proportional to the fourth power of its wavelength (∝ 1/λ⁴), meaning
+shorter wavelengths are scattered dramatically more than longer ones. This
+happens because the gas molecules are far smaller than the light's
+wavelength, so they act as tiny oscillating dipoles; higher-frequency
+(shorter-wavelength) light drives them into stronger oscillations that
+re-radiate energy much more efficiently. As a concrete example, blue light
+at around 450 nm scatters roughly 10 times more strongly than red light at
+around 650 nm, which is why the scattered sky light is dominated by blue.
 ```
-start a conversation in `chat` mode:
-```
->> txt = chat (A, "Why is the sky blue?")
-txt =  The sky appears blue because of the way light from the Sun interacts with Earth's atmosphere. When sunlight passes
-through the atmosphere, it encounters molecules of gases such as nitrogen and oxygen. These molecules can scatter the
-shorter-wavelength light, such as blues and violets, more than they scatter longer-wavelength light like reds and oranges.
-
-As a result, blue light is scattered in all directions throughout the atmosphere, while the other colors travel straight
-through. This scattering of blue light gives the sky its characteristic blue color. Additionally, the Earth's shadow cast
-on the other side of the planet, known as the antipode, creates a darker region near the horizon, which appears to be a
-deeper shade of blue orviolet.
->> chat (A, "Can you explain a bit more about about the relation of wavelength and scattering, please?")
-ans =  Sure! The amount of scattering an object undergoes depends on its size compared to the wavelength of light it
-interacts with. When an object is much smaller than the wavelength of light, the light will pass through the object without
-being scattered.However, if the object is larger than the wavelength of light, the light will be scattered in various
-directions.
-
-In the case of Earth's atmosphere, the molecules of gases such as nitrogen and oxygen are much smaller than the wavelength
-of visible light. Therefore, when sunlight passes through the atmosphere, it encounters these molecules and gets scattered
-in all directions. This is known as elastic scattering, which means that the energy of the light is conserved during the
-scattering process.
-
-The shorter the wavelength of light (such as blues and violets), the more it will be scattered compared to longer-
-wavelength light like reds and oranges. As a result, when we look up at the sky, we predominantly see blue light, which is
-scattered in all directions throughout the atmosphere. The other colors are present too, but they are less intense due to
-the scattering of shorter-wavelength light.
-
-In summary, the color of the sky appears blue because the short-wavelength light (blues and violets) gets scattered more
-than longer-wavelength light by molecules in Earth's atmosphere. This phenomenon is a result of the size of the objects
-(in this case, atmospheric gases) compared to the wavelength of light they interact with.
-```
-At any point you can display the entire history of parts of it with the `showHistory` method:
+At any point you can display the entire history or parts of it with the `showHistory` method:
 ```
 >> showHistory (A)
-
- User:
- Why is the sky blue?
-
- Assistant:
-  The sky appears blue because of the way light from the Sun interacts with Earth's atmosphere. When sunlight passes
-through the atmosphere, it encounters molecules of gases such as nitrogen and oxygen. These molecules can scatter the
-shorter-wavelength light, such as blues and violets, more than they scatter longer-wavelength light like reds and oranges.
-
-As a result, blue light is scattered in all directions throughout the atmosphere, while the other colors travel straight
-through. This scattering of blue light gives the sky its characteristic blue color. Additionally, the Earth's shadow cast
-on the other side of the planet, known as the antipode, creates a darker region near the horizon, which appears to be a
-deeper shade of blue orviolet.
-
- User:
- Can you explain a bit more about about the relation of wavelength and scattering, please?
-
- Assistant:
-  Sure! The amount of scattering an object undergoes depends on its size compared to the wavelength of light it
-interacts with. When an object is much smaller than the wavelength of light, the light will pass through the object without
-being scattered.However, if the object is larger than the wavelength of light, the light will be scattered in various
-directions.
-
-In the case of Earth's atmosphere, the molecules of gases such as nitrogen and oxygen are much smaller than the wavelength
-of visible light. Therefore, when sunlight passes through the atmosphere, it encounters these molecules and gets scattered
-in all directions. This is known as elastic scattering, which means that the energy of the light is conserved during the
-scattering process.
-
-The shorter the wavelength of light (such as blues and violets), the more it will be scattered compared to longer-
-wavelength light like reds and oranges. As a result, when we look up at the sky, we predominantly see blue light, which is
-scattered in all directions throughout the atmosphere. The other colors are present too, but they are less intense due to
-the scattering of shorter-wavelength light.
-
-In summary, the color of the sky appears blue because the short-wavelength light (blues and violets) gets scattered more
-than longer-wavelength light by molecules in Earth's atmosphere. This phenomenon is a result of the size of the objects
-(in this case, atmospheric gases) compared to the wavelength of light they interact with.
+User prompt:
+Why is the sky blue? Answer in two sentences.
+Model response:
+Sunlight contains all colors, but when it enters Earth's atmosphere, the
+shorter blue wavelengths scatter off nitrogen and oxygen molecules far
+more strongly than the longer red and orange wavelengths (a process called
+Rayleigh scattering). This scattered blue light reaches our eyes from
+every direction, making the sky appear blue.
+User prompt:
+Can you explain a bit more about the relation of wavelength and
+scattering, in three sentences?
+Model response:
+In Rayleigh scattering, the intensity of scattered light is inversely
+proportional to the fourth power of its wavelength (∝ 1/λ⁴), meaning
+shorter wavelengths are scattered dramatically more than longer ones. This
+happens because the gas molecules are far smaller than the light's
+wavelength, so they act as tiny oscillating dipoles; higher-frequency
+(shorter-wavelength) light drives them into stronger oscillations that
+re-radiate energy much more efficiently. As a concrete example, blue light
+at around 450 nm scatters roughly 10 times more strongly than red light at
+around 650 nm, which is why the scattered sky light is dominated by blue.
 ```
 or clear the chat history and start over
 ```
@@ -311,55 +314,69 @@ No chat history to show. Start a chat first.
 ```
 ### Structured output
 
-Pass a scalar structure as a trailing argument and the model's reply is constrained to the JSON schema it describes, so the result decodes instead of having to be parsed.
+Pass a scalar structure as a trailing argument and the model's reply is constrained to the JSON schema it describes, so the result decodes instead of having to be parsed.  Turn thinking off first: with thinking on, Ollama 0.33 returns a constrained reply from `qwen3.8` as its thinking and leaves the answer empty, and `gpt-oss` returns no constrained reply at all.
 ```
+>> A.thinking = false;
 >> format = struct ('type', 'object', ...
                     'properties', struct ('answer', struct ('type', 'number')), ...
                     'required', {{'answer'}});
 >> txt = query (A, "How many moons has Mars?", format)
-txt = { "answer" : 2 }
+txt = {
+"answer": 2
+}
 >> jsondecode (txt).answer
 ans = 2
 ```
-Without a schema the same question answers in prose: `Mars has two known moons: Phobos and Deimos.`
+Without a schema the same question answers in prose:
+```
+>> txt = query (A, "How many moons has Mars?")
+txt = Mars has **two** moons.
+
+Their names are:
+1.  **Phobos** (named after the Greek god of fear)
+2.  **Deimos** (named after the Greek god of panic)
+
+Both moons are small, irregularly shaped, and are likely captured asteroids.
+```
 
 ### Tool calling
 
-Describe an Octave function to the model with `toolFunction`, and collect several of them in a `toolRegistry`. Tool calling is available in `chat` mode and requires a model with tool capabilities.
+Describe an Octave function to the model with `toolFunction`, and collect several of them in a `toolRegistry`. Tool calling is available in `chat` mode and requires a model with tool capabilities.  The tool calls come as the third output of `chat`.
 ```
 >> t = toolFunction ('add_numbers', 'Add two numbers and return their sum.', @(a, b) a + b);
 >> t = addParameters (t, 'a', 'number', 'The first number');
 >> t = addParameters (t, 'b', 'number', 'The second number');
 >> A.tools = t;
->> out = chat (A, "What is 1743 plus 2891? Use the add_numbers tool.");
->> out{3}
-ans = {"id":"call_fv4rg59s","function":{"index":0,"name":"add_numbers","arguments":{"a":1743,"b":2891}}}
+>> [~, ~, toolCalls] = chat (A, "What is 1743 plus 2891? Use the add_numbers tool.");
+>> jsonencode (toolCalls)
+ans = {"id":"call_5nrdpjgj","function":{"index":0,"name":"add_numbers","arguments":{"a":1743,"b":2891}}}
 ```
-Evaluate the call and pass its output back to continue the conversation.
+Evaluate the calls and pass their output back to continue the conversation.
 ```
->> tool_output = evalFunction (t, out{3})
+>> tool_output = evalFunction (t, toolCalls)
 tool_output =
-{
-  [1,1] = 4634
-  [1,2] = add_numbers
-}
+  1x2 cell array
+
+    {'4634'}    {'add_numbers'}
+
 >> chat (A, tool_output)
 Response:
 
-The result of adding 1743 and 2891 is **4634**.
+1743 plus 2891 equals **4634**.
 ```
+A model may call several tools in one reply, or call them over several replies, so keep evaluating and answering until `toolCalls` comes back empty; `help ollama.chat` shows the loop.
 
 ### Embeddings
 
 Load a model with embedding capabilities and `loadModel` switches the interface to `embed` mode.
 ```
 >> B = ollama ("http://192.168.5.18:11434");
->> loadModel (B, 'embeddinggemma:300m');
+>> loadModel (B, 'qwen3-embedding:latest');
 >> v = embed (B, {'the cat sat on the mat', 'a feline rested on a rug'});
 >> size (v)
 ans =
 
-   2   768
+      2   4096
 ```
 The result is an ordinary numeric matrix, which is what every distance, clustering and classification function in the [`statistics`](https://github.com/gnu-octave/statistics) package already takes.
 
