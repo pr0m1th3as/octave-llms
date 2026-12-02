@@ -196,6 +196,16 @@
 %! A.activeModel = 'tiny:latest';
 %! assert_equal (A.activeModel, 'tiny:latest');
 %! assert_equal (A.thinking, false);
+%!test
+%! A = ollama ([], 'qwen3-embedding:latest', 'embed', ...
+%!             '__transport__', @ollama_stub);
+%! loadModel (A, 'qwen3.8:27b-q4_K_M');
+%! assert_equal (A.mode, 'query');
+%! assert_equal (A.thinking, true);
+%!test
+%! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
+%! loadModel (A, 'tiny:latest');
+%! assert_equal (A.mode, 'chat');
 %!shared A
 %! A = ollama ([], '', 'query', '__transport__', @ollama_stub);
 %!error<ollama.loadModel: index must be an integer value.> loadModel (A, 1.5)
@@ -249,7 +259,7 @@
 %! A.systemMessage = 'Be brief.';
 %! assert_equal (chat (A, 'Report the request.'), ...
 %!               'think=false system=Be brief. options={}');
-%!xtest
+%!test
 %! A = ollama ([], 'qwen3.8:27b-q4_K_M', 'chat', '__transport__', @ollama_stub);
 %! A.thinking = false;
 %! txt = evalc ("chat (A, 'Name the capital of Greece in one word.')");

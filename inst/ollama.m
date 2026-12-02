@@ -1443,7 +1443,7 @@ classdef ollama < handle
         else
           disp ("Response:\n");
           if (isempty (tool_calls))
-            __disp__ (message{end,3}{1});
+            __disp__ (message{end,3});
           else
             __json__ (tool_calls);
           endif
