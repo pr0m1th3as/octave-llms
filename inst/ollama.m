@@ -2082,9 +2082,14 @@ function __json__ (tool_calls)
     ModelArgs = fieldnames (tool_calls.function.arguments);
     fargs = cellfun (@(fnames) tool_calls.function.arguments.(fnames), ...
                      ModelArgs, 'UniformOutput', false);
-    fprintf ("%+25s: {'%s': '%s'}\n", 'arguments', ModelArgs{1}, fargs{1});
+    fargs = cellfun (@__argtext__, fargs, 'UniformOutput', false);
+    if (isempty (ModelArgs))
+      fprintf ("%+25s: {}\n", 'arguments');
+    else
+      fprintf ("%+25s: {'%s': %s}\n", 'arguments', ModelArgs{1}, fargs{1});
+    endif
     for i = 2:numel (ModelArgs)
-      fprintf ("%+26s {'%s': '%s'}\n", '', ModelArgs{i}, fargs{i});
+      fprintf ("%+26s {'%s': %s}\n", '', ModelArgs{i}, fargs{i});
     endfor
   else
     disp ("The following toolFunction objects must be evaluated:");
@@ -2093,11 +2098,26 @@ function __json__ (tool_calls)
       ModelArgs = fieldnames (tool_calls(t).function.arguments);
       fargs = cellfun (@(fnames) tool_calls(t).function.arguments.(fnames), ...
                        ModelArgs, 'UniformOutput', false);
-      fprintf ("%+25s: {'%s': '%s'}\n", 'arguments', ModelArgs{1}, fargs{1});
+      fargs = cellfun (@__argtext__, fargs, 'UniformOutput', false);
+      if (isempty (ModelArgs))
+        fprintf ("%+25s: {}\n", 'arguments');
+      else
+        fprintf ("%+25s: {'%s': %s}\n", 'arguments', ModelArgs{1}, fargs{1});
+      endif
       for i = 2:numel (ModelArgs)
-        fprintf ("%+26s {'%s': '%s'}\n", '', ModelArgs{i}, fargs{i});
+        fprintf ("%+26s {'%s': %s}\n", '', ModelArgs{i}, fargs{i});
       endfor
     endfor
+  endif
+endfunction
+
+## Private function for the text of a tool call's argument: a character
+## vector in single quotes, any other value in JSON format
+function txt = __argtext__ (val)
+  if (ischar (val))
+    txt = ["'", val, "'"];
+  else
+    txt = jsonencode (val);
   endif
 endfunction
 
