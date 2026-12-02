@@ -44,6 +44,38 @@ classdef ollama < handle
     ##
     ## @end deftp
     runningModels
+
+    ## -*- texinfo -*-
+    ## @deftp {ollama} {property} usage
+    ##
+    ## Usage of every request.
+    ##
+    ## A table with one row for each successful @code{query}, @code{chat} and
+    ## @code{embed} request, in order, and the following variables:
+    ##
+    ## @itemize
+    ## @item @qcode{Time}: the local time the response arrived, as a character
+    ## vector in the format @qcode{'yyyy-mm-ddTHH:MM:SS'}.
+    ## @item @qcode{Method}: @qcode{'query'}, @qcode{'chat'} or @qcode{'embed'}.
+    ## @item @qcode{Model}: the model that answered.
+    ## @item @qcode{PromptTokens}: the number of tokens in the request.
+    ## @item @qcode{OutputTokens}: the number of tokens in the response.
+    ## @item @qcode{TotalDuration}, @qcode{LoadDuration},
+    ## @qcode{EvalDuration}: the total time of the request, the time spent
+    ## loading the model and the time spent generating the response, in
+    ## seconds.
+    ## @item @qcode{StopReason}: why the model stopped, such as
+    ## @qcode{'stop'} or @qcode{'length'}.
+    ## @end itemize
+    ##
+    ## A value the server does not report is @qcode{NaN}, or empty for
+    ## @qcode{StopReason}; an embedding has no output tokens, evaluation time or
+    ## stop reason.  @qcode{responseStats} holds the full statistics of the
+    ## last response only.  @qcode{usage} is read only; use @code{clearUsage}
+    ## to empty it.  @code{clearHistory} does not affect it.
+    ##
+    ## @end deftp
+    usage
   endproperties
 
   properties (GetAccess = public, Protected = true)
@@ -252,21 +284,31 @@ classdef ollama < handle
     ##
     ## Flag for displaying thinking.
     ##
-    ## A logical scalar specifying whether to display thinking text or not.  It
-    ## only applies when @qcode{thinking} is enabled and no output argument is
-    ## requested from @code{query} and @code{chat} methods.  It also applies to
-    ## the @code{showHistory} method, when model responses contain thinking
-    ## text. By default, @qcode{muteThinking} is @qcode{true}.  Use dot notation
-    ## to access and/or modify the default value.
+    ## A logical scalar specifying whether to print the model's thinking text
+    ## or not.  It applies when no output argument is requested from the
+    ## @code{query} and @code{chat} methods, and to the @code{showHistory}
+    ## method; the thinking is returned as an output argument and kept in the
+    ## chat history either way.  By default, @qcode{muteThinking} is
+    ## @qcode{true}.  Use dot notation to access and/or modify the default
+    ## value.
     ##
     ## @end deftp
-    muteThinking = false;
+    muteThinking = true;
   endproperties
 
   properties (Hidden, Access = private)
     ## Function answering every server request: '__ollama__', or a stand-in
     ## given to the constructor by the self-tests
     transport = @__ollama__;
+    ## The rows of 'usage', one column each, preallocated in blocks
+    usageLog = struct ('Time', {cell(0, 1)}, 'Method', {cell(0, 1)}, ...
+                       'Model', {cell(0, 1)}, 'PromptTokens', zeros (0, 1), ...
+                       'OutputTokens', zeros (0, 1), ...
+                       'TotalDuration', zeros (0, 1), ...
+                       'LoadDuration', zeros (0, 1), ...
+                       'EvalDuration', zeros (0, 1), ...
+                       'StopReason', {cell(0, 1)});
+    usageCount = 0;
   endproperties
 
   methods (GetAccess = public)
@@ -1187,6 +1229,7 @@ classdef ollama < handle
       endif
       ## Decode json output
       this.responseStats = jsondecode (out);
+      logUsage (this, 'query');
       txt = strtrim (this.responseStats.response);
       thinking = '';
       if (isfield (this.responseStats, 'thinking'))
@@ -1396,6 +1439,7 @@ classdef ollama < handle
       endif
       ## Decode json output
       this.responseStats = jsondecode (out, 'makeValidName', false);
+      logUsage (this, 'chat');
       reply = this.responseStats.message;
       txt = strtrim (reply.content);
       thinking = '';
@@ -1490,6 +1534,7 @@ classdef ollama < handle
       endif
       ## Decode json output
       this.responseStats = jsondecode (out, 'makeValidName', false);
+      logUsage (this, 'embed');
       ## Return embedding vectors
       vectors = this.responseStats.embeddings;
     endfunction
@@ -1690,6 +1735,22 @@ classdef ollama < handle
       this.chatHistory = H(keep);
     endfunction
 
+    ## -*- texinfo -*-
+    ## @deftypefn {ollama} {} clearUsage (@var{llm})
+    ##
+    ## Clear usage.
+    ##
+    ## @code{clearUsage (@var{llm})} deletes every row of the @qcode{usage}
+    ## table of the ollama interface object @var{llm}, leaving the chat history
+    ## as it is.
+    ##
+    ## @end deftypefn
+    function clearUsage (this)
+      this.usageLog = structfun (@(col) col([]), this.usageLog, ...
+                                 'UniformOutput', false);
+      this.usageCount = 0;
+    endfunction
+
   endmethods
 
   methods (Hidden)
@@ -1796,6 +1857,14 @@ classdef ollama < handle
               out = this.capabilities;
             case 'responseStats'
               out = this.responseStats;
+            case 'usage'
+              L = this.usageLog;
+              k = (1:this.usageCount)';
+              out = table (L.Time(k), L.Method(k), L.Model(k), ...
+                           L.PromptTokens(k), L.OutputTokens(k), ...
+                           L.TotalDuration(k), L.LoadDuration(k), ...
+                           L.EvalDuration(k), L.StopReason(k), ...
+                           'VariableNames', fieldnames (L)');
             case 'chatHistory'
               out = this.chatHistory;
             case 'activeModel'
@@ -1881,6 +1950,8 @@ classdef ollama < handle
               error ("ollama.subsasgn: 'capabilities' is read only.");
             case 'responseStats'
               error ("ollama.subsasgn: 'responseStats' is read only.");
+            case 'usage'
+              error ("ollama.subsasgn: 'usage' is read only.");
             case 'chatHistory'
               error ("ollama.subsasgn: 'chatHistory' is read only.");
             case 'activeModel'
@@ -1969,6 +2040,45 @@ classdef ollama < handle
   endmethods
 
   methods (Access = private)
+
+    ## Append the statistics of the last response to the usage log
+    function logUsage (this, method)
+      RS = this.responseStats;
+      n = this.usageCount + 1;
+      L = this.usageLog;
+      if (n > numel (L.Method))
+        cap = max (16, 2 * numel (L.Method));
+        for f = fieldnames (L)'
+          if (iscell (L.(f{1})))
+            L.(f{1})(end+1:cap,1) = {''};
+          else
+            L.(f{1})(end+1:cap,1) = NaN;
+          endif
+        endfor
+      endif
+      L.Time{n} = datestr (now (), 'yyyy-mm-ddTHH:MM:SS');
+      L.Method{n} = method;
+      L.Model{n} = this.activeModel;
+      fields = {'prompt_eval_count', 'eval_count', 'total_duration', ...
+                'load_duration', 'eval_duration'};
+      cols = {'PromptTokens', 'OutputTokens', 'TotalDuration', ...
+              'LoadDuration', 'EvalDuration'};
+      scale = [1, 1, 1e-9, 1e-9, 1e-9];
+      for i = 1:numel (fields)
+        if (isfield (RS, fields{i}))
+          L.(cols{i})(n) = double (RS.(fields{i})) * scale(i);
+        else
+          L.(cols{i})(n) = NaN;
+        endif
+      endfor
+      if (isfield (RS, 'done_reason'))
+        L.StopReason{n} = RS.done_reason;
+      else
+        L.StopReason{n} = '';
+      endif
+      this.usageLog = L;
+      this.usageCount = n;
+    endfunction
 
     ## Capabilities of MODEL as reported by the server
     function caps = readCapabilities (this, model)

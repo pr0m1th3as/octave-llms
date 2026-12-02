@@ -1,0 +1,49 @@
+## Copyright (C) 2026 Andreas Bertsatos <abertsatos@biol.uoa.gr>
+##
+## This file is part of the llms package for GNU Octave.
+##
+## This program is free software; you can redistribute it and/or modify it under
+## the terms of the GNU General Public License as published by the Free Software
+## Foundation; either version 3 of the License, or (at your option) any later
+## version.
+##
+## This program is distributed in the hope that it will be useful, but WITHOUT
+## ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+## FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+## details.
+##
+## You should have received a copy of the GNU General Public License along with
+## this program; if not, see <http://www.gnu.org/licenses/>.
+
+
+## Requests to a running ollama server at http://localhost:11434, which check
+## the wire protocol the offline tests in ollama.m-tst cannot see.  They run
+## only when the environment variable LLMS_TEST_MODEL names a model on that
+## server, and LLMS_TEST_EMBED_MODEL an embedding model for the last test, so
+## that 'pkg test' never loads a model unasked.
+%!testif ; ! isempty (getenv ('LLMS_TEST_MODEL'))
+%! model = getenv ('LLMS_TEST_MODEL');
+%! A = ollama ([], model, 'query');
+%! assert_equal (any (strcmp (A.availableModels, model)), true);
+%! assert_equal (any (strcmp (A.capabilities, 'completion')), true);
+%! setOptions (A, 'seed', 1, 'temperature', 0, 'num_predict', 400);
+%! [txt, thinking] = query (A, 'Reply with the single word yes.');
+%! assert_equal (ischar (txt) && ischar (thinking), true);
+%! U = A.usage;
+%! assert_equal (U.Method, {'query'});
+%! assert_equal (U.PromptTokens > 0 && U.OutputTokens > 0, true);
+%!testif ; ! isempty (getenv ('LLMS_TEST_MODEL'))
+%! A = ollama ([], getenv ('LLMS_TEST_MODEL'), 'chat');
+%! setOptions (A, 'seed', 1, 'temperature', 0, 'num_predict', 400);
+%! [txt, thinking, toolCalls] = chat (A, 'Reply with the single word yes.');
+%! assert_equal (ischar (txt) && ischar (thinking) && isempty (toolCalls), ...
+%!               true);
+%! [~] = chat (A, 'Now reply with the single word no.');
+%! H = A.chatHistory;
+%! assert_equal ({H.role}, {'user', 'assistant', 'user', 'assistant'});
+%! assert_equal (A.usage.Method, {'chat'; 'chat'});
+%! assert_equal (A.usage.PromptTokens(2) > A.usage.PromptTokens(1), true);
+%!testif ; ! isempty (getenv ('LLMS_TEST_EMBED_MODEL'))
+%! E = ollama ([], getenv ('LLMS_TEST_EMBED_MODEL'), 'embed');
+%! assert_equal (size (embed (E, 'Octave', 8)), [1, 8]);
+%! assert_equal (size (embed (E, {'Octave', 'MATLAB'}, 8)), [2, 8]);
