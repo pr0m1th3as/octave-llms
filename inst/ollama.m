@@ -1852,7 +1852,7 @@ classdef ollama < handle
             case 'mode'
               error ("ollama.subsasgn: 'mode' is read only.");
             case 'serverURL'
-              error ("ollama.subsasgn: 'serverURL' is set a construction.");
+              error ("ollama.subsasgn: 'serverURL' is set at construction.");
             case 'runningModels'
               error ("ollama.subsasgn: 'runningModels' is read only.");
             case 'availableModels'
@@ -1935,8 +1935,9 @@ classdef ollama < handle
               elseif (isnumeric (val) && isempty (val))
                 this.tools = [];
               else
-                error (strcat ("ollama.subsasgn: 'tool' must be either a", ...
-                               " 'toolFunction' or a 'toolRegistry' object."));
+                error (strcat ("ollama.subsasgn: 'tools' must be a", ...
+                               " 'toolFunction' or a 'toolRegistry'", ...
+                               " object, or empty."));
               endif
             otherwise
               error ("ollama.subsasgn: unrecognized property: %s", s.subs);
